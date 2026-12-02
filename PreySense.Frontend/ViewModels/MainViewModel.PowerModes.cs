@@ -75,8 +75,6 @@ namespace PreySense.Frontend.ViewModels
             if (mode == PeekPendingOrActiveMode())
                 return;
 
-            RememberSourceProfile(mode);
-
             ActivePowerMode = mode;
             UpdateModeName(mode);
             NotifyModeSelectionsChanged();
@@ -335,11 +333,16 @@ namespace PreySense.Frontend.ViewModels
                 }
                 if (!changed)
                 {
-                    DiagnosticMessage = "Could not switch Acer mode.";
+                    DiagnosticMessage = mode == 0x05
+                        ? (!IsAcConnected
+                            ? "Turbo mode requires AC power."
+                            : "Turbo mode was rejected by EC firmware (may be unsupported on this model or require higher battery charge).")
+                        : "Could not switch Acer mode.";
                     await RefreshModeAfterFailedSwitchAsync();
                     return false;
                 }
             }
+            RememberSourceProfile(mode);
             NotifyConfirmedPowerMode(mode);
             if (!await ApplyCpuBoostForModeAsync(mode))
                 DiagnosticMessage = "Mode selected, but CPU boost failed.";

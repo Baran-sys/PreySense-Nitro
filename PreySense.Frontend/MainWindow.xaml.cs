@@ -32,9 +32,15 @@ namespace PreySense.Frontend
                 _lastActiveWindow = this;
                 _visibilitySession.RecordForeground(true);
             };
+            void SyncMainWindowTelemetry()
+            {
+                if (DataContext is MainViewModel viewModel)
+                    viewModel.SetMainWindowTelemetryVisible(IsVisible && WindowState != WindowState.Minimized);
+            }
+            StateChanged += (_, _) => SyncMainWindowTelemetry();
             IsVisibleChanged += (_, _) =>
             {
-                if (DataContext is MainViewModel viewModel) viewModel.SetMainWindowTelemetryVisible(IsVisible);
+                SyncMainWindowTelemetry();
                 _windowActivityEvents?.Dispose();
                 _windowActivityEvents = IsVisible
                     ? new ForegroundWindowEvents(window =>

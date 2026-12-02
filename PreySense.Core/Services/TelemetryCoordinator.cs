@@ -350,6 +350,9 @@ public static class TelemetryCoordinator
             bool needsHardware = (RequestedMetrics & TelemetryMetrics.Hardware) != TelemetryMetrics.None &&
                 (_metricSampler != null || _customFullSampler != null || _customFanOnlySampler != null);
             if (!_overlayActive && !needsHardware) { MasterTimer.Stop(); return; }
+            double targetIntervalMs = HasFanOnlyDemand ? 2000 : 1000;
+            if (Math.Abs(MasterTimer.Interval - targetIntervalMs) > 0.5)
+                MasterTimer.Interval = targetIntervalMs;
             if (Volatile.Read(ref _cycleInProgress) == 0 && !MasterTimer.Enabled) MasterTimer.Start();
         }
     }

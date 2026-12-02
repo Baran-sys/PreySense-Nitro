@@ -1054,7 +1054,9 @@ public sealed class FanCurveFollower
 
         const double kp = 0.004;
         const double ki = 0.0025;
-        const double maxTrim = 8.0;
+        // Uncalibrated linear guesses can be off by 1000+ RPM on Nitro/Predator fans;
+        // allow wider PI trim authority when uncalibrated so closed-loop converges to target RPM.
+        double maxTrim = fanCal is { IsCalibrated: true } ? 8.0 : 30.0;
         const double deadbandRpm = 75.0;
 
         double error = 0.0;
@@ -1090,7 +1092,7 @@ public sealed class FanCurveFollower
                     state.PlateauStartDuty = state.PrevManualDuty > 0 ? state.PrevManualDuty : previewDuty;
                     state.PlateauStartRpm = measuredRpm;
                 }
-                else if (Math.Abs(previewDuty - state.PlateauStartDuty) >= 2 && (nowMs - state.PlateauHoldStartMs) >= 4000L)
+                else if (Math.Abs(previewDuty - state.PlateauStartDuty) >= 5 && (nowMs - state.PlateauHoldStartMs) >= 6000L)
                 {
                     plateauFreezeIntegral = true;
                 }

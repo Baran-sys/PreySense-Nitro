@@ -112,8 +112,9 @@ namespace PreySense.Frontend.ViewModels
         public bool ShowDdsGpuTiles => !IsBiosDiscreteGpuActive;
         public bool ShowIgpuOnlyTile => ShowDdsGpuTiles && !IsGpuNvidiaOnlyActive;
         public bool ShowAdvancedOptimusTile => ShowDdsGpuTiles && !IsGpuIgpuOnlyActive;
-        // Laptops with a BIOS hardware MUX (Acer WMI GetGpuMuxMode) support dGPU Only even without NVIDIA DDS/Advanced Optimus.
-        public bool IsDgpuOnlySupported => IsBiosDiscreteGpuActive || (!IsGpuIgpuOnlyActive && (IsFirmwareGpuMuxSupported || ActiveGpuMuxMode >= 0));
+        // Require proven NVIDIA DDS/Advanced Optimus hardware MUX support (ActiveGpuMuxMode >= 0)
+        // so non-MUX laptops (e.g. Nitro V15 ANV15-41 whose WMI still reports Optimus) cannot brick on dGPU Only.
+        public bool IsDgpuOnlySupported => IsBiosDiscreteGpuActive || (!IsGpuIgpuOnlyActive && ActiveGpuMuxMode >= 0);
         public bool ShowDgpuOnlyTile => IsDgpuOnlySupported;
         public int GpuModeTileColumns
         {
@@ -547,6 +548,12 @@ namespace PreySense.Frontend.ViewModels
             if (_hw.IsDiscreteGpuDisabled == true)
             {
                 reason = "Cannot switch to dGPU Only while the NVIDIA GPU is disabled.";
+                return false;
+            }
+
+            if (!_hw.IsDdsAvailable || !_hw.IsDdsSupported() || _hw.GetDdsStatus() is not { IsSupported: true })
+            {
+                reason = "dGPU Only mode is blocked because this laptop does not have a supported hardware display MUX.";
                 return false;
             }
 

@@ -1337,4 +1337,38 @@ public class FanCurveFollowerTests
         Assert.AreEqual(100, emCpu);
         Assert.AreEqual(100, emGpu);
     }
+
+    [TestMethod]
+    public void UncalibratedClosedLoop_ConvergesTo3000Rpm_WhenDefaultLinearDutySpinsAt4000Rpm()
+    {
+        // Reproduces Nitro/Predator fans where uncalibrated 23% duty (linear guess for 3000 RPM)
+        // actually spins at ~4000 RPM; wider uncalibrated PI trim must pull duty down to ~3000 RPM.
+        var profile = new FanCurveProfile
+        {
+            ControlMode = FanControlMode.Custom,
+            RampUpSeconds = 0,
+            RampDownSeconds = 0,
+            MinRpmFloor = 1800,
+            CpuPoints = [new(40, 2000), new(65, 3000), new(90, 5800)],
+            GpuPoints = [new(40, 2000), new(65, 3000), new(90, 5800)]
+        };
+
+        // Simulated Nitro plant: 1% -> 2000 RPM, 10% -> 2900 RPM, 23% -> 4000 RPM
+        static int PlantRpm(int duty) => duty <= 0 ? 0 : Math.Clamp(1900 + duty * 92, 1800, 6400);
+
+        var follower = new FanCurveFollower();
+        int measuredCpu = 4000;
+        int measuredGpu = 4000;
+        for (int t = 0; t <= 25000; t += 1000)
+        {
+            var (cpuDuty, gpuDuty, _) = follower.EvaluateClosedLoop(65, 65, measuredCpu, measuredGpu, profile, calibration: null, t);
+            measuredCpu = PlantRpm(cpuDuty);
+            measuredGpu = PlantRpm(gpuDuty);
+        }
+
+        Assert.IsLessThanOrEqualTo(120, Math.Abs(3000 - measuredCpu),
+            $"Uncalibrated CPU fan should converge near 3000 RPM, got {measuredCpu} RPM.");
+        Assert.IsLessThanOrEqualTo(120, Math.Abs(3000 - measuredGpu),
+            $"Uncalibrated GPU fan should converge near 3000 RPM, got {measuredGpu} RPM.");
+    }
 }

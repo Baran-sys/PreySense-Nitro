@@ -78,6 +78,16 @@ namespace PreySense.Frontend.Services
                 NvmlHelper.Shutdown();
                 return default;
             }
+            // When only GPU temperature is needed (MainWindow, FanController, SmartBoost),
+            // read from Acer EC instead of polling NVAPI/NVML so NVIDIA RTD3 can transition
+            // an idle dGPU back to D3cold instead of staying pinned awake at 10-15W.
+            if ((metrics & ~TelemetryMetrics.GpuTemperature) == 0)
+            {
+                NvmlHelper.Shutdown();
+                int ecGpuTemp = _wmi.GpuTemp;
+                if (ecGpuTemp is > 0 and <= 125)
+                    return new NvidiaGpuControl.Metrics(true, ecGpuTemp, null, null, null, null, null, null, null);
+            }
             return Gpu.ReadMetrics(metrics);
         }
 
@@ -234,9 +244,9 @@ namespace PreySense.Frontend.Services
         {
             if (muxMode == AcerWmi.GpuMux.Discrete)
             {
-                if (IsDiscreteGpuDisabled == true || _wmi.GetGpuMuxModeWmi() is not (0 or 1 or 2))
+                if (IsDiscreteGpuDisabled == true || !IsDdsAvailable || !IsDdsSupported() || GetDdsStatus() is not { IsSupported: true } || _wmi.GetGpuMuxModeWmi() is not (0 or 1 or 2))
                 {
-                    AppLogger.Log("ProductionHardwareService.SetGpuMuxMode: Blocked Discrete GPU MUX request — firmware MUX is not supported on this device.");
+                    AppLogger.Log("ProductionHardwareService.SetGpuMuxMode: Blocked Discrete GPU MUX request — hardware MUX / DDS is not supported on this device.");
                     return false;
                 }
             }

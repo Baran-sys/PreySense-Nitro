@@ -238,17 +238,24 @@ namespace PreySense.Tests
         }
 
         [TestMethod]
-        public void Test_BiosMuxWithoutDds_ShowsDgpuOnlyTile_And_AllowsCanStageBiosDiscreteGpu()
+        public async System.Threading.Tasks.Task Test_NonDdsLaptopWithWmiMuxStub_HidesDgpuOnlyTile_And_BlocksSetBiosDiscreteGpuAsync()
         {
-            var hw = new UnsupportedMuxHardware { DdsAvailable = false, DdsSupported = false, FirmwareMuxMode = 1 };
+            // Reproduces Acer Nitro V15 (ANV15-41): no hardware MUX / no NVIDIA DDS,
+            // yet Acer WMI GetGamingMiscSetting(0x02) still returns Optimus (0) or Auto (1).
+            // Allowing dGPU Only here bricks POST until blind BIOS reset.
+            var hw = new UnsupportedMuxHardware { DdsAvailable = false, DdsSupported = false, FirmwareMuxMode = 0 };
             var vm = new PreySense.Frontend.ViewModels.MainViewModel(hw);
 
             Assert.IsFalse(vm.IsBiosDiscreteGpuActive);
             Assert.AreEqual(-1, vm.ActiveGpuMuxMode);
             Assert.IsTrue(vm.IsFirmwareGpuMuxSupported);
-            Assert.IsTrue(vm.IsDgpuOnlySupported, "Laptops with BIOS firmware MUX must show dGPU Only even without NVIDIA DDS/Advanced Optimus.");
-            Assert.IsTrue(vm.ShowDgpuOnlyTile);
-            Assert.IsTrue(vm.CanStageBiosDiscreteGpu(out _));
+            Assert.IsFalse(vm.IsDgpuOnlySupported, "Non-DDS laptops must NOT show dGPU Only even if WMI returns Optimus/Auto.");
+            Assert.IsFalse(vm.ShowDgpuOnlyTile);
+            Assert.IsFalse(vm.CanStageBiosDiscreteGpu(out string reason));
+            Assert.Contains("hardware display MUX", reason);
+
+            await vm.SetBiosDiscreteGpuAsync();
+            Assert.AreEqual(0, hw.SetGpuMuxModeCallCount);
         }
 
         [TestMethod]
@@ -306,6 +313,38 @@ namespace PreySense.Tests
 
             Assert.IsFalse(wmi.SetGpuMuxMode(WmiController.GpuMuxDiscrete));
             Assert.AreEqual(0, setCalls);
+        }
+
+        [TestMethod]
+        public async System.Threading.Tasks.Task Test_RejectedTurboMode_RevertsWithoutPoisoningAcPowerModeIndex()
+        {
+            var hw = new TurboRejectingHardware();
+            var vm = new PreySense.Frontend.ViewModels.MainViewModel(hw);
+
+            await vm.ApplyModeSwitchAsync((byte)0x04); // Performance succeeds
+            Assert.AreEqual((byte)0x04, vm.ActivePowerMode);
+            int perfIndex = vm.AcPowerModeIndex;
+
+            await vm.SetModeAsync((byte)0x05); // Turbo rejected by EC (e.g. Nitro V15)
+            Assert.AreEqual((byte)0x04, vm.ActivePowerMode, "ActivePowerMode must revert to hardware mode when Turbo is rejected.");
+            Assert.AreEqual(perfIndex, vm.AcPowerModeIndex, "Rejected Turbo must NOT overwrite saved AC power profile.");
+            Assert.Contains("Turbo mode", vm.DiagnosticMessage);
+        }
+
+        private sealed class TurboRejectingHardware : MockHardwareService, IHardwareService
+        {
+            private byte _mode = 0x01;
+            public new bool SetPowerMode(byte mode)
+            {
+                if (mode == 0x05) return false;
+                _mode = mode;
+                return base.SetPowerMode(mode);
+            }
+            bool IHardwareService.TryGetPowerMode(out byte mode)
+            {
+                mode = _mode;
+                return true;
+            }
         }
 
         private sealed class UnsupportedMuxHardware : MockHardwareService, IHardwareService

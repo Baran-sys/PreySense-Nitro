@@ -505,6 +505,23 @@ public class PreySenseDriverBackendTests
         Assert.AreEqual(1, mockOps.CloseDeviceCallCount);
     }
 
+    [TestMethod]
+    public void IsSupportedHostBridge_AcceptsIntel10thThroughCoreUltra_AndRejectsNonIntel()
+    {
+        // Comet Lake (10th), Tiger Lake (11th), Alder Lake (12th), Raptor Lake (13th/14th), Meteor/Arrow Lake (Core Ultra)
+        Assert.IsTrue(PreySenseDriverBackend.IsSupportedHostBridge(0x9B448086u));
+        Assert.IsTrue(PreySenseDriverBackend.IsSupportedHostBridge(0x9A148086u));
+        Assert.IsTrue(PreySenseDriverBackend.IsSupportedHostBridge(0x46298086u));
+        Assert.IsTrue(PreySenseDriverBackend.IsSupportedHostBridge(0xA7068086u));
+        Assert.IsTrue(PreySenseDriverBackend.IsSupportedHostBridge(0x7D148086u));
+        Assert.IsTrue(PreySenseDriverBackend.IsSupportedHostBridge(0x7D1C8086u));
+
+        // Non-Intel (AMD 0x1022) and invalid bus read (0xFFFFFFFF) must be rejected
+        Assert.IsFalse(PreySenseDriverBackend.IsSupportedHostBridge(0x14E81022u));
+        Assert.IsFalse(PreySenseDriverBackend.IsSupportedHostBridge(0xFFFFFFFFu));
+        Assert.IsFalse(PreySenseDriverBackend.IsSupportedHostBridge(0x00000000u));
+    }
+
     #region Hardware Tests (Opt-In Disabled by default via PREYSENSE_RUN_HARDWARE_TESTS=1)
 
     [TestMethod]

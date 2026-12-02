@@ -818,9 +818,15 @@ public sealed class PreySenseDriverBackend : ICpuDriverBackend, IPhysicalMemoryB
             address = 0;
             if (_disposed || !IsInitialized) return false;
             bool ReadConfig(byte offset, out uint value) => TryReadHostBridgeConfig(offset, out value);
-            // Raptor Lake host bridges share MCHBAR at config 0x48/0x4C; no hardcoded physical base.
-            if (!ReadConfig(0, out uint id) || !IsSupportedHostBridge(id) ||
-                !ReadConfig(0x48, out uint low) || !ReadConfig(0x4C, out uint high) || (low & 1) == 0)
+            // Intel Core host bridges share MCHBAR at config 0x48/0x4C; no hardcoded physical base.
+            if (!ReadConfig(0, out uint id))
+                return false;
+            if (!IsSupportedHostBridge(id))
+            {
+                AppLogger.Log($"TryReadMchbar: unsupported host bridge PCI ID 0x{id:X8}.");
+                return false;
+            }
+            if (!ReadConfig(0x48, out uint low) || !ReadConfig(0x4C, out uint high) || (low & 1) == 0)
                 return false;
             address = ((ulong)high << 32 | low) & ~0x7FFFUL;
             return address != 0;
@@ -914,15 +920,16 @@ public sealed class PreySenseDriverBackend : ICpuDriverBackend, IPhysicalMemoryB
         }
     }
 
-    /// <summary>Intel vendor + known Alder Lake / Raptor Lake host-bridge device IDs that expose MCHBAR at 0x48/0x4C.</summary>
+    /// <summary>Intel vendor + known Intel Core / Core Ultra host-bridge families that expose MCHBAR at 0x48/0x4C.</summary>
     public static bool IsSupportedHostBridge(uint configId)
     {
         if ((configId & 0xFFFF) != 0x8086) return false;
         ushort device = (ushort)(configId >> 16);
-        return device is 0x7D1C or 0x4637 or 0x463B or 0x4647 or 0x4649
-            or 0x4641 or 0x4621 or 0x4601 or 0x4660 or 0x4668
-            or 0xA702 or 0xA729 or 0xA728 or 0xA72A or 0xA719
-            or 0xA700 or 0xA701 or 0xA703 or 0xA704 or 0xA705;
+        byte family = (byte)(device >> 8);
+        // Skylake (0x19), Kaby/Coffee/Whiskey Lake (0x3E, 0x59), Alder Lake (0x46), Rocket Lake (0x4C),
+        // Lunar Lake (0x64), Meteor/Arrow Lake (0x7D), Ice Lake (0x8A), Tiger Lake (0x9A),
+        // Comet Lake (0x9B), Raptor Lake / Refresh (0xA7).
+        return family is 0x19 or 0x3E or 0x46 or 0x4C or 0x59 or 0x64 or 0x7D or 0x8A or 0x9A or 0x9B or 0xA7;
     }
     /// <summary>
     /// Checks whether an MSR register address falls within a restricted kernel range.
