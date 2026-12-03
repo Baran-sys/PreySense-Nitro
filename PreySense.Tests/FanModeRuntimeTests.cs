@@ -51,6 +51,8 @@ public class FanModeRuntimeTests
         Set(vm, "_runningFanProfile", new FanCurveProfile
         {
             ControlMode = mode,
+            RampUpSeconds = 0,
+            RampDownSeconds = 0,
             Stages = FixedDutyStages(40, 50)
         });
     }
@@ -509,7 +511,7 @@ public class FanModeRuntimeTests
         Assert.IsGreaterThanOrEqualTo(10, vm.AppliedCpuFanPercent!.Value);
 
         // 3. Cool back down -> re-engages SafeQuietIdleBase; GPU warming >= 60C also immediately disengages BEFORE fan write.
-        for (int i = 0; i < 6 && !hardware.QuietIdleBaseActive; i++)
+        for (int i = 0; i < 10 && !hardware.QuietIdleBaseActive; i++)
         {
             nowMs += 1000;
             Run(vm, "ProcessFanCurves", cold);
@@ -523,7 +525,7 @@ public class FanModeRuntimeTests
         Assert.IsGreaterThanOrEqualTo(10, vm.AppliedGpuFanPercent!.Value);
 
         // 4. Cool back down -> Thermal Emergency (>= 95C) immediately disengages BEFORE 100/100.
-        for (int i = 0; i < 6 && !hardware.QuietIdleBaseActive; i++)
+        for (int i = 0; i < 10 && !hardware.QuietIdleBaseActive; i++)
         {
             nowMs += 1000;
             Run(vm, "ProcessFanCurves", cold);
@@ -537,7 +539,7 @@ public class FanModeRuntimeTests
         Assert.AreEqual("curve:100/100", hardware.Calls[^1]);
 
         // Recover from emergency, cool down into QuietIdleBase, then ReleaseCustomFans() disengages cleanly.
-        for (int i = 0; i < 8 && !hardware.QuietIdleBaseActive; i++)
+        for (int i = 0; i < 10 && !hardware.QuietIdleBaseActive; i++)
         {
             nowMs += 1000;
             Run(vm, "ProcessFanCurves", cold);
@@ -591,7 +593,7 @@ public class FanModeRuntimeTests
         Assert.IsTrue(perfHw.QuietIdleBaseActive);
         Assert.AreEqual((byte)0x01, perfHw.LastQuietBaseMode);
 
-        Set(perfVm, "_runningFanProfile", new FanCurveProfile { ControlMode = FanControlMode.Max });
+        Set(perfVm, "_runningFanProfile", new FanCurveProfile { ControlMode = FanControlMode.Max, RampUpSeconds = 0, RampDownSeconds = 0 });
         Run(perfVm, "ProcessFanCurves", perfHw.GetCurrentTelemetry() with { CpuTemp = 45, GpuTemp = 42 });
         Assert.IsFalse(perfHw.QuietIdleBaseActive);
         Assert.AreEqual("quietIdle:false/4", perfHw.Calls[^2]);

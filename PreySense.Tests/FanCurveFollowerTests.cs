@@ -250,6 +250,7 @@ public class FanCurveFollowerTests
             ControlMode = FanControlMode.Custom,
             RampUpSeconds = 2,
             RampDownSeconds = 4,
+            CooldownDwellSeconds = 0,
             HysteresisCelsius = 2,
             MinRpmFloor = 1800,
             CpuPoints = [new(40, 1800), new(70, 4000), new(90, 5800)],
@@ -292,6 +293,7 @@ public class FanCurveFollowerTests
             ControlMode = FanControlMode.Custom,
             RampUpSeconds = 2,
             RampDownSeconds = 4,
+            CooldownDwellSeconds = 0,
             HysteresisCelsius = 2,
             MinRpmFloor = 1800,
             CpuPoints = [new(45, 2000), new(75, 4200), new(90, 5800)],
@@ -531,6 +533,7 @@ public class FanCurveFollowerTests
             ControlMode = FanControlMode.Custom,
             RampUpSeconds = 2,
             RampDownSeconds = 4,
+            CooldownDwellSeconds = 0,
             HysteresisCelsius = 2,
             MinRpmFloor = 1800,
             CpuPoints = [new(45, 1800), new(75, 4500), new(90, 6200)],
@@ -545,7 +548,7 @@ public class FanCurveFollowerTests
         double prevTarget = follower.LastTargetCpuRpm;
         int pendingPlantRpm = 1800;
 
-        for (int s = 1; s <= 6; s++)
+        for (int s = 1; s <= 7; s++)
         {
             nowMs += 1000;
             measuredCpu = pendingPlantRpm; // 1-second tach lag from prior tick's EC command
@@ -554,17 +557,17 @@ public class FanCurveFollowerTests
             Assert.IsLessThanOrEqualTo(600.01, deltaTarget, $"Tick {s}s jump {deltaTarget:F1} RPM/s exceeded 600 RPM/s.");
             prevTarget = follower.LastTargetCpuRpm;
             pendingPlantRpm = cal.Cpu.DutyToRpm(duty);
-            if (s == 5)
+            if (s == 6)
             {
                 Assert.IsLessThanOrEqualTo(100.0, Math.Abs(4500.0 - follower.LastTargetCpuRpm),
-                    $"Target RPM at 5s was {follower.LastTargetCpuRpm:F1}, expected within +-100 of 4500.");
+                    $"Target RPM at 6s was {follower.LastTargetCpuRpm:F1}, expected within +-100 of 4500.");
             }
         }
         Assert.IsLessThanOrEqualTo(100, Math.Abs(4500 - pendingPlantRpm),
-            $"1s-lagged measured RPM at 6s was {pendingPlantRpm}, expected within +-100 of 4500.");
+            $"1s-lagged measured RPM at 7s was {pendingPlantRpm}, expected within +-100 of 4500.");
 
         // Settle at 75C with -3% mechanical drag and verify PI steady-state convergence within +-100 RPM.
-        for (int s = 7; s <= 15; s++)
+        for (int s = 8; s <= 16; s++)
         {
             nowMs += 1000;
             measuredCpu = pendingPlantRpm;
@@ -692,6 +695,7 @@ public class FanCurveFollowerTests
             ControlMode = FanControlMode.Custom,
             RampUpSeconds = 2,
             RampDownSeconds = 4,
+            CooldownDwellSeconds = 0,
             HysteresisCelsius = 2,
             MinRpmFloor = 1800,
             UseEcAutoBelowMin = true,
@@ -710,7 +714,9 @@ public class FanCurveFollowerTests
         Assert.IsTrue(follower.LastCpuEcAuto);
         Assert.IsTrue(follower.LastGpuEcAuto);
 
-        // 2. Exit EC Auto to >= 60C -> seeds at >= MinQuietRpm (2220) and jumps cleanly to >= 10% (never 1..9%).
+        // 2. Exit EC Auto to sustained >= 60C -> seeds at >= MinQuietRpm (2220) and jumps cleanly to >= 10% (never 1..9%).
+        t += 1000;
+        follower.EvaluateClosedLoop(68, 44, 1800, 1800, profile, cal, t);
         t += 1000;
         (cpu, gpu, _) = follower.EvaluateClosedLoop(68, 44, 1800, 1800, profile, cal, t);
         Assert.IsFalse(follower.LastCpuEcAuto);
@@ -780,6 +786,7 @@ public class FanCurveFollowerTests
             ControlMode = FanControlMode.Custom,
             RampUpSeconds = 0,
             RampDownSeconds = 0,
+            CooldownDwellSeconds = 0,
             HysteresisCelsius = 0,
             MinRpmFloor = 2000,
             UseEcAutoBelowMin = false,
@@ -934,6 +941,7 @@ public class FanCurveFollowerTests
             ControlMode = FanControlMode.Custom,
             RampUpSeconds = 0,
             RampDownSeconds = 0,
+            CooldownDwellSeconds = 0,
             HysteresisCelsius = 0,
             MinRpmFloor = 2200,
             UseEcAutoBelowMin = false,
@@ -993,6 +1001,7 @@ public class FanCurveFollowerTests
             ControlMode = FanControlMode.Custom,
             RampUpSeconds = 0,
             RampDownSeconds = 0,
+            CooldownDwellSeconds = 0,
             HysteresisCelsius = 0,
             MinRpmFloor = 2000,
             UseEcAutoBelowMin = false,
@@ -1049,6 +1058,7 @@ public class FanCurveFollowerTests
             ControlMode = FanControlMode.Custom,
             RampUpSeconds = 0,
             RampDownSeconds = 4,
+            CooldownDwellSeconds = 0,
             HysteresisCelsius = 2,
             MinRpmFloor = 1800,
             UseEcAutoBelowMin = true,
@@ -1116,6 +1126,7 @@ public class FanCurveFollowerTests
             ControlMode = FanControlMode.Custom,
             RampUpSeconds = 2,
             RampDownSeconds = 4,
+            CooldownDwellSeconds = 0,
             HysteresisCelsius = 2,
             MinRpmFloor = 2200,
             UseEcAutoBelowMin = true,
@@ -1180,6 +1191,7 @@ public class FanCurveFollowerTests
             ControlMode = FanControlMode.Custom,
             RampUpSeconds = 0,
             RampDownSeconds = 0,
+            CooldownDwellSeconds = 0,
             HysteresisCelsius = 0,
             MinRpmFloor = 2000,
             UseEcAutoBelowMin = false,
@@ -1250,6 +1262,7 @@ public class FanCurveFollowerTests
             ControlMode = FanControlMode.Custom,
             RampUpSeconds = 2,
             RampDownSeconds = 4,
+            CooldownDwellSeconds = 0,
             HysteresisCelsius = 2,
             MinRpmFloor = 1800,
             UseEcAutoBelowMin = true,
@@ -1370,5 +1383,69 @@ public class FanCurveFollowerTests
             $"Uncalibrated CPU fan should converge near 3000 RPM, got {measuredCpu} RPM.");
         Assert.IsLessThanOrEqualTo(120, Math.Abs(3000 - measuredGpu),
             $"Uncalibrated GPU fan should converge near 3000 RPM, got {measuredGpu} RPM.");
+    }
+
+    [TestMethod]
+    public void EvaluateClosedLoop_SingleTickTachGlitch_ZeroOrCorruptRpm_DoesNotSpikeDuty()
+    {
+        var cal = CreateTestCalibration();
+        var profile = new FanCurveProfile
+        {
+            ControlMode = FanControlMode.Custom,
+            RampUpSeconds = 2,
+            RampDownSeconds = 4,
+            MinRpmFloor = 1800,
+            CpuPoints = [new(40, 1800), new(70, 4000), new(90, 6200)],
+            GpuPoints = [new(40, 1800), new(70, 4000), new(90, 6200)]
+        };
+
+        var follower = new FanCurveFollower();
+        int steadyDuty = 0;
+        for (long t = 0; t <= 4000; t += 1000)
+            (steadyDuty, _, _) = follower.EvaluateClosedLoop(70, 70, 4000, 4000, profile, cal, t);
+
+        // Single-tick EC dropout to 0 RPM and corrupt spike to 65535 RPM must NOT cause a duty surge or drop.
+        var (zeroGlitchDuty, _, _) = follower.EvaluateClosedLoop(70, 70, 0, 4000, profile, cal, 5000);
+        Assert.AreEqual(steadyDuty, zeroGlitchDuty, "Single-tick 0-RPM tach glitch must be ignored.");
+
+        var (corruptGlitchDuty, _, _) = follower.EvaluateClosedLoop(70, 70, 65535, 4000, profile, cal, 6000);
+        Assert.AreEqual(steadyDuty, corruptGlitchDuty, "Corrupt >9500 RPM tach glitch must be ignored.");
+    }
+
+    [TestMethod]
+    public void EvaluateClosedLoop_UncalibratedNonLinearFan_ConvergesSmoothlyWithoutHunting()
+    {
+        var profile = new FanCurveProfile
+        {
+            ControlMode = FanControlMode.Custom,
+            RampUpSeconds = 3,
+            RampDownSeconds = 5,
+            MinRpmFloor = 1800,
+            CpuPoints = [new(40, 2000), new(70, 3500), new(90, 6000)],
+            GpuPoints = [new(40, 2000), new(70, 3500), new(90, 6000)]
+        };
+
+        // Non-linear Nitro fan plant with 1-second tach lag where linear guess undershoots by ~900 RPM.
+        static int PlantRpm(int duty) => duty <= 0 ? 0 : Math.Clamp(1650 + duty * 42, 1650, 6200);
+
+        var follower = new FanCurveFollower();
+        int pendingCpuRpm = 2200;
+        int prevDuty = -1;
+        int maxSteadyDelta = 0;
+
+        for (long t = 0; t <= 35000; t += 1000)
+        {
+            int measured = pendingCpuRpm;
+            var (cpuDuty, _, _) = follower.EvaluateClosedLoop(70, 40, measured, 2000, profile, calibration: null, t);
+            if (t >= 25000 && prevDuty > 0)
+                maxSteadyDelta = Math.Max(maxSteadyDelta, Math.Abs(cpuDuty - prevDuty));
+            prevDuty = cpuDuty;
+            pendingCpuRpm = PlantRpm(cpuDuty);
+        }
+
+        Assert.IsLessThanOrEqualTo(75, Math.Abs(3500 - pendingCpuRpm),
+            $"Uncalibrated fan should converge accurately to 3500 RPM, got {pendingCpuRpm} RPM.");
+        Assert.IsLessThanOrEqualTo(1, maxSteadyDelta,
+            $"Steady-state fan duty hunted by {maxSteadyDelta}%/tick.");
     }
 }
