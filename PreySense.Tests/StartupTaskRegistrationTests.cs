@@ -6,6 +6,7 @@ using static PreySense.Frontend.Services.StartupTaskService;
 namespace PreySense.Tests;
 
 [TestClass]
+[DoNotParallelize]
 public class StartupTaskRegistrationTests
 {
     private const string User = "S-1-5-21-1-2-3-1001";

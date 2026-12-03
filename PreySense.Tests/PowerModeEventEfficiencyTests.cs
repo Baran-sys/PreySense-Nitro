@@ -6,6 +6,7 @@ using PreySense.Frontend.ViewModels;
 namespace PreySense.Tests;
 
 [TestClass]
+[DoNotParallelize]
 public class PowerModeEventEfficiencyTests
 {
     private static MainViewModel Create(RecordingHardware hardware)

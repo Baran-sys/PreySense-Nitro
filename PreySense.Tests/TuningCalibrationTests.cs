@@ -6,6 +6,7 @@ using PreySense.Frontend.ViewModels;
 namespace PreySense.Tests;
 
 [TestClass]
+[DoNotParallelize]
 public class TuningCalibrationTests
 {
     internal static Dictionary<string, ModeTuningConfig> Defaults() =>

@@ -4,6 +4,7 @@ using PreySense.Frontend.ViewModels;
 namespace PreySense.Tests;
 
 [TestClass]
+[DoNotParallelize]
 public class StartupPreferenceRefreshTests
 {
     [TestMethod]
