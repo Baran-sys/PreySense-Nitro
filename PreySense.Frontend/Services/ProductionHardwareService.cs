@@ -15,6 +15,7 @@ namespace PreySense.Frontend.Services
         private readonly WmiController _wmi;
         private readonly Lazy<CustomLightingEffectsEngine> _lightingEngine;
         private readonly Lazy<int?> _memorySpeed = new(ReadMemorySpeed);
+        private readonly BatteryPowerReader _batteryPowerReader = new();
         private int _kbdTimeoutSeconds;
 
         public event EventHandler<byte>? PowerModeChanged;
@@ -59,9 +60,9 @@ namespace PreySense.Frontend.Services
         CpuTelemetrySnapshot? ITelemetrySources.ReadCpuUsage() => CpuUsageMonitor.GetSnapshot(aggregateOnly: true);
         int? ITelemetrySources.ReadCpuTemperature()
         {
-            int? driverTemp = PreySense.Core.Hardware.CpuDriverRuntime.Telemetry?.ReadPackageTemperature();
-            if (driverTemp is > 0 and <= 125)
-                return driverTemp;
+            int? hybridTemp = PreySense.Core.Hardware.CpuDriverRuntime.TemperatureProvider.ReadPackageTemperature();
+            if (hybridTemp is > 0 and <= 125)
+                return hybridTemp;
             int wmiTemp = _wmi.CpuTemp;
             return wmiTemp is > 0 and <= 125 ? wmiTemp : null;
         }
@@ -69,6 +70,7 @@ namespace PreySense.Frontend.Services
         float? ITelemetrySources.ReadCpuPower() => PreySense.Core.Hardware.CpuDriverRuntime.Telemetry?.ReadPackagePowerWatts();
         int? ITelemetrySources.ReadRamSpeed() => _memorySpeed.Value;
         string? ITelemetrySources.ReadDisplayGpuName() => DisplayManager.GetPrimaryDisplayGpuName();
+        BatteryPowerReading? ITelemetrySources.ReadBatteryPower() => _batteryPowerReader.Read();
         NvidiaGpuControl.Metrics ITelemetrySources.ReadGpu(TelemetryMetrics metrics)
         {
             // Read Windows' cached power data before touching NVAPI/NVML or even
@@ -187,6 +189,9 @@ namespace PreySense.Frontend.Services
         public bool? IsDiscreteGpuDisabled => DeviceHelper.IsDisplayDeviceDisabled("VEN_10DE");
         public void RefreshGpuAdapter() => NvidiaGpuControl.Shared.RefreshDevice();
 
+        public System.Collections.Generic.IReadOnlyList<byte> GetSupportedPowerModes() => _wmi.GetSupportedPowerModes();
+        public bool TryGetLcdOverdrive(out bool enabled) => _wmi.TryGetLcdOverdrive(out enabled);
+
         public bool SetPowerMode(byte mode)
         {
             bool ok = _wmi.SetPowerMode(mode);
@@ -225,6 +230,20 @@ namespace PreySense.Frontend.Services
             return cpuRpm >= 0 || gpuRpm >= 0;
         }
 
+        public ThermalLimits GetThermalLimits()
+        {
+            int cpuLimit = PreySense.Core.Hardware.CpuDriverRuntime.TemperatureProvider.LastThrottleLimitCelsius
+                ?? PreySense.Core.Hardware.CpuDriverRuntime.Telemetry?.LastThrottleLimitCelsius
+                ?? (PreySense.Core.Hardware.CpuVendorHelper.IsAmd ? ThermalLimits.AmdCpuDefault : ThermalLimits.IntelCpuDefault);
+            int gpuLimit = NvmlHelper.GetCachedGpuSlowdownTemp(allowLiveQuery: false) ?? ThermalLimits.GpuDefault;
+            return new ThermalLimits(cpuLimit, gpuLimit);
+        }
+
+        public bool IsDustDefenderSupported() => _wmi.IsDustDefenderSupported();
+        public bool IsDustDefenderRunning() => _wmi.IsDustDefenderRunning();
+        public string BuildEcProbeReport() =>
+            PreySense.Core.Diagnostics.EcProbeReportBuilder.FormatReport(_wmi.CollectEcProbeData());
+
         public int GetBatteryChargeLimit()
         {
             return BatteryControl.GetBatteryLimit();
@@ -244,9 +263,11 @@ namespace PreySense.Frontend.Services
         {
             if (muxMode == AcerWmi.GpuMux.Discrete)
             {
-                if (IsDiscreteGpuDisabled == true || !IsDdsAvailable || !IsDdsSupported() || GetDdsStatus() is not { IsSupported: true } || _wmi.GetGpuMuxModeWmi() is not (0 or 1 or 2))
+                bool hasDds = IsDdsAvailable && IsDdsSupported() && GetDdsStatus() is { IsSupported: true };
+                bool blockedNoMuxModel = !hasDds && PreySense.Core.Hardware.AcerModel.IsKnownNoMuxModel(PreySense.Core.Hardware.AcerModel.ProductName);
+                if (IsDiscreteGpuDisabled == true || blockedNoMuxModel || _wmi.GetGpuMuxModeWmi() is not (0 or 1 or 2))
                 {
-                    AppLogger.Log("ProductionHardwareService.SetGpuMuxMode: Blocked Discrete GPU MUX request — hardware MUX / DDS is not supported on this device.");
+                    AppLogger.Log($"ProductionHardwareService.SetGpuMuxMode: Blocked Discrete GPU MUX request — hardware MUX is not supported on this device ({PreySense.Core.Hardware.AcerModel.ProductName}).");
                     return false;
                 }
             }
@@ -428,6 +449,7 @@ namespace PreySense.Frontend.Services
         {
             if (_lightingEngine.IsValueCreated)
                 _lightingEngine.Value.Dispose();
+            _batteryPowerReader.Dispose();
             _wmi.Dispose();
             TelemetryCoordinator.Reset();
             GC.SuppressFinalize(this);

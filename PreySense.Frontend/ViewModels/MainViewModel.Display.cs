@@ -18,6 +18,44 @@ namespace PreySense.Frontend.ViewModels
         [ObservableProperty] private bool _is120HzSupported = false;
         [ObservableProperty] private bool _is240HzSupported;
         [ObservableProperty] private bool _isAutoRefreshRateVisible = true;
+        [ObservableProperty] private bool _isLcdOverdriveSupported = false;
+        [ObservableProperty] private bool _isLcdOverdriveEnabled = false;
+        private bool _updatingLcdOverdrive;
+
+        internal void RefreshLcdOverdriveState()
+        {
+            try
+            {
+                bool supported = _hw.TryGetLcdOverdrive(out bool enabled);
+                _updatingLcdOverdrive = true;
+                IsLcdOverdriveSupported = supported;
+                IsLcdOverdriveEnabled = supported && enabled;
+            }
+            catch
+            {
+                _updatingLcdOverdrive = true;
+                IsLcdOverdriveSupported = false;
+                IsLcdOverdriveEnabled = false;
+            }
+            finally { _updatingLcdOverdrive = false; }
+        }
+
+        partial void OnIsLcdOverdriveEnabledChanged(bool value)
+        {
+            if (_updatingLcdOverdrive || _disposed || !IsLcdOverdriveSupported) return;
+            _ = Task.Run(() =>
+            {
+                bool ok = _hw.SetLcdOverdrive(value);
+                if (!ok)
+                {
+                    _dispatcher.BeginInvoke(() =>
+                    {
+                        RefreshLcdOverdriveState();
+                        DiagnosticMessage = "Could not apply LCD Overdrive.";
+                    });
+                }
+            });
+        }
 
         public ObservableCollection<string> AvailableRefreshRates { get; } = new();
         [ObservableProperty] private string? _selectedRefreshRateOption;
@@ -50,6 +88,7 @@ namespace PreySense.Frontend.ViewModels
             catch { }
 
             ApplyRefreshRateOptions(supportedRates, hwRate);
+            RefreshLcdOverdriveState();
         }
 
         private void OnDisplaySettingsChanged(object? sender, EventArgs e)

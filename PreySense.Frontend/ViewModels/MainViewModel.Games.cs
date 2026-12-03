@@ -168,13 +168,40 @@ public partial class MainViewModel
         finally { App.SuppressAutoHide = false; }
     }
 
-    internal void AddGameProfilePath(string executablePath)
+    [RelayCommand]
+    public async Task ScanInstalledGamesAsync()
+    {
+        if (_disposed) return;
+        GameModeStatus = LocalizationService.Translate("Scanning installed games...");
+        var discovered = await Task.Run(PreySense.Core.Games.AutoGameScanner.ScanAll);
+        int added = 0;
+        foreach (var game in discovered)
+        {
+            if (AddGameProfilePath(game.ExecutablePath, game.DisplayName, saveImmediately: false))
+                added++;
+        }
+        if (added > 0)
+        {
+            OnPropertyChanged(nameof(GameListHeight));
+            SaveGameProfiles();
+            if (IsGameModeEnabled && _gameModeReady) _ = UpdateGameWatcherAsync();
+        }
+        GameModeStatus = added > 0
+            ? $"Added {added} game(s) from Steam/Epic/GOG/Xbox."
+            : "No new installed games found.";
+    }
+
+    internal bool AddGameProfilePath(string executablePath, string? displayName = null, bool saveImmediately = true)
     {
         string path = GameProfileStore.NormalizeExecutablePath(executablePath);
-        if (string.IsNullOrWhiteSpace(path) || !path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return;
+        if (string.IsNullOrWhiteSpace(path) || !path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return false;
         var existing = GameProfiles.FirstOrDefault(p => string.Equals(p.ExecutablePath, path, StringComparison.OrdinalIgnoreCase));
-        if (existing != null) { SelectedGameProfile = existing; return; }
-        var profile = new GameProfile { ExecutablePath = path, DisplayName = System.IO.Path.GetFileNameWithoutExtension(path) };
+        if (existing != null) { if (saveImmediately) SelectedGameProfile = existing; return false; }
+        var profile = new GameProfile
+        {
+            ExecutablePath = path,
+            DisplayName = string.IsNullOrWhiteSpace(displayName) ? System.IO.Path.GetFileNameWithoutExtension(path) : displayName.Trim()
+        };
         var tuning = TuningStore.GetCurrent().Tuning;
         var saved = ProfileForMode(tuning, profile.PowerMode);
         tuning.FactoryDefaults.TryGetValue(ProfileManager.ModeToProfileName(profile.PowerMode), out var factory);
@@ -187,10 +214,14 @@ public partial class MainViewModel
         profile.PlatformPowerOffsetWatts = saved.PlatformPowerOffsetWatts ?? factory?.PlatformPowerOffsetWatts;
         profile.CpuBoostMode = saved.EffectiveCpuBoostMode ?? 1;
         GameProfiles.Add(profile);
-        OnPropertyChanged(nameof(GameListHeight));
-        SelectedGameProfile = profile;
-        SaveGameProfiles();
-        if (IsGameModeEnabled && _gameModeReady) _ = UpdateGameWatcherAsync();
+        if (saveImmediately)
+        {
+            OnPropertyChanged(nameof(GameListHeight));
+            SelectedGameProfile = profile;
+            SaveGameProfiles();
+            if (IsGameModeEnabled && _gameModeReady) _ = UpdateGameWatcherAsync();
+        }
+        return true;
     }
 
     [RelayCommand]

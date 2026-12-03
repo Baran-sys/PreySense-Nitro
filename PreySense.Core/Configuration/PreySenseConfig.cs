@@ -375,6 +375,7 @@ namespace PreySense.Core.Configuration
 
     public sealed class FanConfig
     {
+        public string FirmwareFanModeOverride { get; set; } = "Auto";
         public FanCalibrationData? Calibration { get; set; }
         public ModeFanCurveConfig Quiet { get; set; } = ModeFanCurveConfig.CreateDefaultQuiet();
         public ModeFanCurveConfig Eco { get; set; } = ModeFanCurveConfig.CreateDefaultEco();
@@ -446,6 +447,9 @@ namespace PreySense.Core.Configuration
 
         /// <summary>Delay before accepting a fan speed ramp-down (0-10s).</summary>
         public int RampDownSeconds { get; set; } = 4;
+
+        /// <summary>Hold time before starting fan ramp-down after temperature drops (0-10s).</summary>
+        public int CooldownDwellSeconds { get; set; } = 3;
 
         /// <summary>Temperature hysteresis deadband in Celsius (0-5C).</summary>
         public int HysteresisCelsius { get; set; } = 2;

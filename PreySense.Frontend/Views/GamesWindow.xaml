@@ -15,14 +15,17 @@
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="Game Mode" Style="{DynamicResource SettingLabelStyle}"/>
-                            <Button Grid.Column="1" Height="28" VerticalAlignment="Center" Content="Add" Command="{Binding AddGameProfileCommand}"
+                            <Button Grid.Column="1" Height="28" VerticalAlignment="Center" Content="Scan" Command="{Binding ScanInstalledGamesCommand}"
+                                    ToolTip="Auto-scan installed Steam, Epic Games, GOG, and Xbox games."
                                     Style="{StaticResource WindowFooterButtonStyle}"/>
-                            <Button Grid.Column="2" Height="28" VerticalAlignment="Center" Content="Remove" Command="{Binding RemoveSelectedGameProfileCommand}"
+                            <Button Grid.Column="2" Height="28" VerticalAlignment="Center" Content="Add" Command="{Binding AddGameProfileCommand}"
+                                    Style="{StaticResource WindowFooterButtonStyle}"/>
+                            <Button Grid.Column="3" Height="28" VerticalAlignment="Center" Content="Remove" Command="{Binding RemoveSelectedGameProfileCommand}"
                                     IsEnabled="{Binding HasSelectedGameProfile}" Style="{StaticResource WindowFooterButtonStyle}"/>
-                            <controls:RectangularSwitch Grid.Column="3" VerticalAlignment="Center"
+                            <controls:RectangularSwitch Grid.Column="4" VerticalAlignment="Center"
                                 IsChecked="{Binding IsGameModeEnabled, Mode=TwoWay}"/>
                         </Grid>
                     </Border>

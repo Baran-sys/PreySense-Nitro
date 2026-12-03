@@ -3,6 +3,7 @@ namespace PreySense.Core.Services;
 using System;
 using System.Diagnostics;
 using System.Threading;
+using PreySense.Battery;
 
 [Flags]
 public enum TelemetryDemand
@@ -63,7 +64,8 @@ public readonly record struct TelemetrySnapshot(
     double? FramesPerSecond = null,
     double? FrameTimeMilliseconds = null,
     int? FrameProcessId = null,
-    string? DisplayGpuName = null)
+    string? DisplayGpuName = null,
+    BatteryPowerReading? BatteryPower = null)
 {
     public long EffectiveThermalTicks => ThermalTimestampTicks > 0 ? ThermalTimestampTicks : TimestampTicks;
 
@@ -157,6 +159,7 @@ public readonly record struct TelemetrySnapshot(
                 FrameTimeMilliseconds = null,
                 FrameProcessId = null,
                 DisplayGpuName = null,
+                BatteryPower = null,
                 TimestampTicks = 0
             };
         }
@@ -233,7 +236,7 @@ public static class TelemetryCoordinator
     public static event Action? Heartbeat;
     private static volatile bool _overlayActive;
     private static TelemetryMetrics _overlayMetrics;
-    public const TelemetryMetrics MainWindowMetrics = TelemetryMetrics.Temperatures | TelemetryMetrics.CpuFanRpm | TelemetryMetrics.GpuFanRpm | TelemetryMetrics.DisplayAdapter;
+    public const TelemetryMetrics MainWindowMetrics = TelemetryMetrics.Temperatures | TelemetryMetrics.CpuFanRpm | TelemetryMetrics.GpuFanRpm | TelemetryMetrics.DisplayAdapter | TelemetryMetrics.BatteryPower;
 
     public static TelemetryMetrics RequestedMetrics
     {
@@ -350,9 +353,6 @@ public static class TelemetryCoordinator
             bool needsHardware = (RequestedMetrics & TelemetryMetrics.Hardware) != TelemetryMetrics.None &&
                 (_metricSampler != null || _customFullSampler != null || _customFanOnlySampler != null);
             if (!_overlayActive && !needsHardware) { MasterTimer.Stop(); return; }
-            double targetIntervalMs = HasFanOnlyDemand ? 2000 : 1000;
-            if (Math.Abs(MasterTimer.Interval - targetIntervalMs) > 0.5)
-                MasterTimer.Interval = targetIntervalMs;
             if (Volatile.Read(ref _cycleInProgress) == 0 && !MasterTimer.Enabled) MasterTimer.Start();
         }
     }

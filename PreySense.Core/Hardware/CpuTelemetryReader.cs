@@ -34,6 +34,12 @@ public sealed class CpuTelemetryReader : IDisposable
 
     // Reference clock discovery
     private double? _referenceClockMhz;
+    private int? _lastThrottleLimitCelsius;
+
+    public int? LastThrottleLimitCelsius
+    {
+        get { lock (_syncLock) return _lastThrottleLimitCelsius; }
+    }
 
     // Per-processor state for APERF/MPERF/TSC tracking
     private sealed class ProcessorFrequencyState
@@ -215,6 +221,10 @@ public sealed class CpuTelemetryReader : IDisposable
             if (!_backend.ReadMsr(MSR_TEMPERATURE_TARGET, out ulong targetRaw))
                 return null;
 
+            int? throttleLimit = IntelCpuTemperature.DecodeThrottleLimitCelsius(targetRaw);
+            if (throttleLimit.HasValue)
+                _lastThrottleLimitCelsius = throttleLimit.Value;
+
             // Attempt MSR 0x1B1 (Package Thermal Status)
             if (_backend.ReadMsr(MSR_PACKAGE_THERM_STAT, out ulong thermalRaw))
             {
@@ -223,6 +233,26 @@ public sealed class CpuTelemetryReader : IDisposable
             }
 
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Reads the live CPU thermal throttle limit (TjMax - TCC offset) from MSR 0x1A2.
+    /// </summary>
+    public int? ReadThrottleLimitCelsius()
+    {
+        lock (_syncLock)
+        {
+            if (!_backend.IsInitialized) return _lastThrottleLimitCelsius;
+
+            if (_backend.ReadMsr(MSR_TEMPERATURE_TARGET, out ulong targetRaw))
+            {
+                int? throttleLimit = IntelCpuTemperature.DecodeThrottleLimitCelsius(targetRaw);
+                if (throttleLimit.HasValue)
+                    _lastThrottleLimitCelsius = throttleLimit.Value;
+            }
+
+            return _lastThrottleLimitCelsius;
         }
     }
 

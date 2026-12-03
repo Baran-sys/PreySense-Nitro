@@ -37,8 +37,12 @@ namespace PreySense.Core.Services
         // Power Profiles
         byte CurrentPowerMode { get; }
         bool TryGetPowerMode(out byte mode) { mode = CurrentPowerMode; return true; }
+        System.Collections.Generic.IReadOnlyList<byte> GetSupportedPowerModes() => ProfileManager.AllModes;
         bool SetPowerMode(byte mode);
         event EventHandler<byte>? PowerModeChanged;
+
+        // Display Overdrive
+        bool TryGetLcdOverdrive(out bool enabled) { enabled = false; return false; }
 
         // Fan Control
         bool SetFanMode(byte cpuMode, byte gpuMode);
@@ -49,6 +53,10 @@ namespace PreySense.Core.Services
         bool SetQuietIdleBase(bool enable, byte userPowerMode, byte quietBaseMode = 0x01) => false;
         void InvalidateFanTargets() { }
         bool TryReadExactFanRpms(out int cpuRpm, out int gpuRpm) { cpuRpm = -1; gpuRpm = -1; return false; }
+        ThermalLimits GetThermalLimits() => ThermalLimits.ForCpuVendor(PreySense.Core.Hardware.CpuVendorHelper.IsAmd);
+        bool IsDustDefenderSupported() => false;
+        bool IsDustDefenderRunning() => false;
+        string BuildEcProbeReport() => "EC Probe unavailable on mock hardware.";
 
         // Battery Control
         int GetBatteryChargeLimit();

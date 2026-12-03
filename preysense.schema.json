@@ -209,6 +209,16 @@
     "Fans": {
       "type": "object",
       "properties": {
+        "FirmwareFanModeOverride": {
+          "type": "string",
+          "enum": [
+            "Auto",
+            "FixedDuty",
+            "BoostOverAuto"
+          ],
+          "default": "Auto",
+          "title": "Firmware Fan Mode Override"
+        },
         "Quiet": {
           "$ref": "#/definitions/ModeFanCurve",
           "title": "Quiet"
@@ -619,8 +629,21 @@
         "RampUpSeconds": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 5,
+          "maximum": 10,
           "title": "Ramp Up Seconds"
+        },
+        "RampDownSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10,
+          "title": "Ramp Down Seconds"
+        },
+        "CooldownDwellSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10,
+          "default": 3,
+          "title": "Cooldown Dwell Seconds"
         },
         "Stages": {
           "type": "array",

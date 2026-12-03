@@ -73,6 +73,12 @@
                                                        ToolTip="Configure mode-based lighting colors for keyboard and connected devices."
                                                        Click="BtnOpenLightingModeSettings_Click"/>
 
+                            <controls:SettingActionRow x:Name="RowHardwareDiagnostics"
+                                                       Title="Hardware Diagnostics"
+                                                       ActionText="Open"
+                                                       ToolTip="View and export a sanitized report of EC modes, MUX capabilities, CPU registers, and battery telemetry."
+                                                       Click="BtnOpenHardwareDiagnostics_Click"/>
+
                             <controls:SettingSwitchRow Title="Fan Diagnostic Log"
                                                       ToolTip="Record detailed fan RPM, duty cycle, and temperature samples to fanlog.csv for troubleshooting."
                                                       IsChecked="{Binding IsFanDiagnosticsLogEnabled, Mode=TwoWay}"/>
@@ -92,6 +98,20 @@
                                                       OffText="100%"
                                                       SwitchWidth="92"
                                                       Command="{Binding ToggleBatteryLimitCommand}"/>
+                            <controls:SettingSwitchRow Title="LCD Overdrive"
+                                                      ToolTip="Reduce internal LCD panel pixel response time for sharper motion on supported Acer displays."
+                                                      IsChecked="{Binding IsLcdOverdriveEnabled, Mode=TwoWay}">
+                                <controls:SettingSwitchRow.Style>
+                                    <Style TargetType="controls:SettingSwitchRow">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsLcdOverdriveSupported}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </controls:SettingSwitchRow.Style>
+                            </controls:SettingSwitchRow>
                             <controls:SettingSliderRow x:Name="UsbChargingSlider" Title="USB Power-Off Charging"
                                                        ToolTip="Allow supported USB ports to charge devices while the laptop is off until battery reaches the chosen cutoff."
                                                        Minimum="0" Maximum="30" SmallChange="10" LargeChange="10"

@@ -1,0 +1,51 @@
+<Window Style="{DynamicResource AppWindowRenderingStyle}" x:Class="PreySense.Frontend.Views.DiagnosticsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:PreySense.Frontend.Controls"
+        Title="PreySense • Hardware Diagnostics" Width="560" Height="520"
+        WindowStartupLocation="CenterOwner" Foreground="{DynamicResource TextPrimaryBrush}"
+        FontFamily="{StaticResource AppFontFamily}" ResizeMode="NoResize">
+    <Border Style="{StaticResource AppWindowShellStyle}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <controls:WindowTitleBar Grid.Row="0" Title="Hardware Diagnostics"/>
+            <Border Grid.Row="1" Style="{StaticResource OriginalSectionPanelStyle}" Margin="14,10,14,8">
+                <TextBox x:Name="ReportTextBox"
+                         IsReadOnly="True"
+                         TextWrapping="Wrap"
+                         VerticalScrollBarVisibility="Auto"
+                         HorizontalScrollBarVisibility="Auto"
+                         FontFamily="Consolas"
+                         FontSize="12"
+                         Background="{DynamicResource ControlTrackBrush}"
+                         Foreground="{DynamicResource TextPrimaryBrush}"
+                         BorderThickness="0"
+                         Padding="10"/>
+            </Border>
+            <Grid Grid.Row="2" Margin="14,0,14,14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="StatusText" Grid.Column="0" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"
+                           Text="Personal info and paths are automatically redacted."/>
+                <Button Grid.Column="1" Content="EC Probe" Height="30" Padding="12,0" Margin="6,0,0,0"
+                        Style="{StaticResource WindowFooterButtonStyle}" Click="BtnEcProbe_Click"/>
+                <Button Grid.Column="2" Content="Refresh" Height="30" Padding="12,0" Margin="6,0,0,0"
+                        Style="{StaticResource WindowFooterButtonStyle}" Click="BtnRefresh_Click"/>
+                <Button Grid.Column="3" Content="Copy" Height="30" Padding="12,0" Margin="6,0,0,0"
+                        Style="{StaticResource WindowFooterButtonStyle}" Click="BtnCopy_Click"/>
+                <Button Grid.Column="4" Content="Export" Height="30" Padding="12,0" Margin="6,0,0,0"
+                        Style="{StaticResource WindowFooterButtonStyle}" Click="BtnExport_Click"/>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

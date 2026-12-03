@@ -16,6 +16,7 @@ namespace PreySense.Gpu
         [DllImport(NvmlDll)] static extern int nvmlDeviceGetMemoryInfo(IntPtr device, out nvmlMemory_t memory);
         [DllImport(NvmlDll)] static extern int nvmlDeviceGetClockInfo(IntPtr device, int clockType, out uint clockMHz);
         [DllImport(NvmlDll)] static extern int nvmlDeviceGetTemperature(IntPtr device, int sensorType, out uint tempC);
+        [DllImport(NvmlDll)] static extern int nvmlDeviceGetTemperatureThreshold(IntPtr device, int thresholdType, out uint tempC);
         [DllImport(NvmlDll)] static extern int nvmlDeviceGetCurrentClocksThrottleReasons(IntPtr device, out ulong clocksThrottleReasons);
         [DllImport(NvmlDll)] static extern int nvmlDeviceGetEnforcedPowerLimit(IntPtr device, out uint limitMilliWatts);
         [DllImport(NvmlDll)] static extern int nvmlDeviceSetGpuLockedClocks(IntPtr device, uint minGpuClockMHz, uint maxGpuClockMHz);
@@ -67,9 +68,12 @@ namespace PreySense.Gpu
 
         const int NVML_SUCCESS = 0;
         const int NVML_ERROR_INSUFFICIENT_SIZE = 7;
+        const int NVML_TEMPERATURE_THRESHOLD_SLOWDOWN = 1;
+        const int NVML_TEMPERATURE_THRESHOLD_GPU_MAX = 3;
 
         private static readonly object _lock = new();
         private static bool _init = false;
+        private static int? _cachedSlowdownTempC;
 
         public static void Init()
         {
@@ -146,12 +150,57 @@ namespace PreySense.Gpu
                 try
                 {
                     if (nvmlDeviceGetHandleByIndex_v2(gpuIndex, out IntPtr device) != NVML_SUCCESS) return null;
+                    if (!_cachedSlowdownTempC.HasValue)
+                        TryCacheSlowdownThresholdLocked(device);
                     if (nvmlDeviceGetTemperature(device, 0, out uint tempC) != NVML_SUCCESS) return null;
                     if (tempC == 0 || tempC > 120) return null;
                     return (int)tempC;
                 }
                 catch { return null; }
             }
+        }
+
+        /// <summary>
+        /// Returns the cached GPU slowdown/thermal-target temperature without waking a sleeping dGPU.
+        /// </summary>
+        public static int? GetCachedGpuSlowdownTemp(bool allowLiveQuery = false, uint gpuIndex = 0)
+        {
+            lock (_lock)
+            {
+                if (_cachedSlowdownTempC.HasValue)
+                    return _cachedSlowdownTempC.Value;
+
+                if (!allowLiveQuery || !_init)
+                    return null;
+
+                try
+                {
+                    if (nvmlDeviceGetHandleByIndex_v2(gpuIndex, out IntPtr device) == NVML_SUCCESS)
+                        TryCacheSlowdownThresholdLocked(device);
+                }
+                catch { }
+
+                return _cachedSlowdownTempC;
+            }
+        }
+
+        private static void TryCacheSlowdownThresholdLocked(IntPtr device)
+        {
+            try
+            {
+                if (nvmlDeviceGetTemperatureThreshold(device, NVML_TEMPERATURE_THRESHOLD_GPU_MAX, out uint maxC) == NVML_SUCCESS
+                    && maxC is >= 65 and <= 105)
+                {
+                    _cachedSlowdownTempC = (int)maxC;
+                    return;
+                }
+                if (nvmlDeviceGetTemperatureThreshold(device, NVML_TEMPERATURE_THRESHOLD_SLOWDOWN, out uint slowC) == NVML_SUCCESS
+                    && slowC is >= 65 and <= 105)
+                {
+                    _cachedSlowdownTempC = (int)slowC;
+                }
+            }
+            catch { }
         }
 
         // No verified hotspot provider yet; report unavailable without querying a non-thermal field.

@@ -418,6 +418,7 @@ namespace PreySense.Frontend.ViewModels
             _turboKeyWatcher.Dispose();
             _hidModeKeyWatcher.Dispose();
             _lightingDebouncer.Dispose();
+            CancelPendingResumeReapply();
             _smartBoostWorker?.StopAsync(drainPending: true).GetAwaiter().GetResult();
             _energySaverWorker.StopAsync().GetAwaiter().GetResult();
             if (_coverSyncFrameHooked && _hw is ProductionHardwareService hooked)
@@ -432,7 +433,21 @@ namespace PreySense.Frontend.ViewModels
 
         private void OnSmartBoostTelemetry(TelemetrySnapshot snapshot)
         {
-            if (!_disposed && snapshot.IsValid) SmartBoost.ProcessTelemetry(snapshot.CpuTemp);
+            if (_disposed || !snapshot.IsValid)
+                return;
+
+            var limits = _hw.GetThermalLimits();
+            SmartBoost.ProcessTelemetry(snapshot.CpuTemp, cpuThrottleLimitC: limits.CpuLimitC);
+
+            bool shouldDriveAutoAntiThrottle;
+            lock (_fanControlGate)
+            {
+                shouldDriveAutoAntiThrottle = !_fanSnapshotsSubscribed
+                    && IsSmartBoostEnabled
+                    && _runningFanProfile?.ControlMode == FanControlMode.Auto;
+            }
+            if (shouldDriveAutoAntiThrottle)
+                ProcessFanCurves(snapshot.ToHardwareTelemetry());
         }
 
         private string GetModeTitle(byte mode) => LocalizationService.Translate(mode switch

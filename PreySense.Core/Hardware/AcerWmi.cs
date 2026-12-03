@@ -32,6 +32,12 @@ namespace PreySense.Helpers
             public const string SetFunction = "SetFunction";
         }
 
+        public static class ApgeFunctions
+        {
+            public const ulong DustDefenderQuery = 0x0107ul;
+            public const ulong DustDefenderStatusQuery = 0x0307ul;
+        }
+
         public static class BatteryMethods
         {
             public const string GetHealthControlStatus = "GetBatteryHealthControlStatus";
@@ -57,10 +63,13 @@ namespace PreySense.Helpers
 
         public static class Sensors
         {
+            public const ulong SupportedSensorsQuery = 0x00;
             public const ulong CpuTemperature = 0x01;
             public const ulong CpuFanRpm = 0x02;
             public const ulong GpuFanRpm = 0x06;
+            public const ulong GpuTemperatureFallbackA = 0x09;
             public const ulong GpuTemperature = 0x0A;
+            public const ulong GpuTemperatureFallbackB = 0x0B;
         }
 
         public static readonly Guid WindowsPowerOverlayEfficiency = new("961cc777-2547-4f9d-8174-7d86181b8a7a");

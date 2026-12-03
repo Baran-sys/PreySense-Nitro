@@ -310,7 +310,67 @@ namespace PreySense.Frontend.ViewModels
                 if (_disposed)
                     return;
                 await RestoreSessionSettingsAsync("resume");
+                ScheduleStaggeredResumeReapply();
             });
+        }
+
+        internal int[]? ResumeReapplyDelaysMs { get; set; }
+        private CancellationTokenSource? _resumeReapplyCts;
+        private readonly object _resumeReapplyGate = new();
+
+        internal void CancelPendingResumeReapply()
+        {
+            lock (_resumeReapplyGate)
+            {
+                if (_resumeReapplyCts != null)
+                {
+                    try { _resumeReapplyCts.Cancel(); } catch { }
+                    _resumeReapplyCts.Dispose();
+                    _resumeReapplyCts = null;
+                }
+            }
+        }
+
+        internal void ScheduleStaggeredResumeReapply()
+        {
+            CancellationToken token;
+            lock (_resumeReapplyGate)
+            {
+                if (_disposed) return;
+                CancelPendingResumeReapply();
+                _resumeReapplyCts = new CancellationTokenSource();
+                token = _resumeReapplyCts.Token;
+            }
+
+            int[] absoluteDelays = ResumeReapplyDelaysMs ?? [4000, 12000];
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    int elapsed = 0;
+                    for (int i = 0; i < absoluteDelays.Length; i++)
+                    {
+                        int waitMs = Math.Max(0, absoluteDelays[i] - elapsed);
+                        if (waitMs > 0)
+                            await Task.Delay(waitMs, token).ConfigureAwait(false);
+                        elapsed = Math.Max(elapsed, absoluteDelays[i]);
+
+                        if (token.IsCancellationRequested || _disposed)
+                            return;
+
+                        byte targetMode = ActivePowerMode;
+                        if (PreySense.Mode.ProfileManager.IsSupportedMode(targetMode))
+                            _hw.SetPowerMode(targetMode);
+                        _hw.InvalidateFanTargets();
+                        RestoreFanMode();
+                    }
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception ex)
+                {
+                    AppLogger.Log($"Staggered resume reapply failed: {ex.Message}");
+                }
+            }, token);
         }
 
         private void OnSessionEnding(object sender, SessionEndingEventArgs e)

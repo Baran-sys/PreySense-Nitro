@@ -7,12 +7,14 @@ public static class CpuDriverRuntime
     private static PreySenseDriverBackend? _backend;
     private static CpuTelemetryReader? _telemetry;
     private static CpuPowerLimitController? _powerLimits;
+    private static readonly Lazy<HybridCpuTemperatureProvider> _temperatureProvider = new(() => new HybridCpuTemperatureProvider(), true);
     private static bool _attempted;
     public static string Status { get; private set; } = "CPU driver has not been initialized.";
 
     public static CpuTelemetryReader? Telemetry { get { Initialize(); return _telemetry; } }
     public static CpuPowerLimitController? PowerLimits { get { Initialize(); return _powerLimits; } }
     public static PreySenseDriverBackend? Backend { get { Initialize(); return _backend; } }
+    public static HybridCpuTemperatureProvider TemperatureProvider => _temperatureProvider.Value;
 
     private static void Initialize()
     {
@@ -46,6 +48,8 @@ public static class CpuDriverRuntime
     {
         lock (Gate)
         {
+            if (_temperatureProvider.IsValueCreated)
+                _temperatureProvider.Value.Dispose();
             _telemetry?.Dispose();
             _backend?.Dispose();
             _telemetry = null;

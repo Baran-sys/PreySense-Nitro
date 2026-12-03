@@ -28,11 +28,14 @@
                 <TextBlock Text="Performance Mode" Style="{StaticResource OriginalSectionTitleStyle}" />
               </StackPanel>
               <TextBlock Grid.Column="1" Style="{StaticResource OriginalStatusTextStyle}"
-                         VerticalAlignment="Center" HorizontalAlignment="Right" Margin="8,0,0,0">
+                         VerticalAlignment="Center" HorizontalAlignment="Right" Margin="8,0,0,0"
+                         ToolTip="Live battery charge/discharge wattage and power status.">
                 <Run Text="CPU"/><Run Text=": "/>
                 <Run Text="{Binding CpuTemperatureText, Mode=OneWay}"/>
                 <Run Text=" • "/>
                 <Run Text="{Binding CpuFanText, Mode=OneWay}"/>
+                <Run Text=" • "/>
+                <Run Text="{Binding BatteryPowerText, Mode=OneWay}"/>
               </TextBlock>
             </Grid>
             <UniformGrid Columns="5" Rows="1" Margin="0,2,0,2">

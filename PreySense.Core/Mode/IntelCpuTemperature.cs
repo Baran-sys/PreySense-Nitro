@@ -21,4 +21,13 @@ public static class IntelCpuTemperature
         int temperature = tjMax - distance;
         return temperature is > 0 and <= 125 ? temperature : null;
     }
+
+    public static int? DecodeThrottleLimitCelsius(ulong target)
+    {
+        int tjMax = (int)((target >> 16) & 0xFF);
+        int tccOffset = (int)((target >> 24) & 0x3F);
+        if (tjMax is < 60 or > 130) return null;
+        int limit = tjMax - tccOffset;
+        return limit is >= 50 and <= 125 ? limit : null;
+    }
 }

@@ -102,37 +102,9 @@ namespace PreySense.Core.Configuration
                     return;
                 }
 
-                string dir = Path.GetDirectoryName(_configFilePath) ?? Directory.GetCurrentDirectory();
-                if (!Directory.Exists(dir))
-                {
-                    Directory.CreateDirectory(dir);
-                }
-
-                string tempFile = Path.Combine(dir, $"{ConfigFileName}.{Guid.NewGuid():N}.tmp");
-
-                try
-                {
-                    File.WriteAllText(tempFile, json);
-
-                    if (File.Exists(_configFilePath))
-                    {
-                        File.Replace(tempFile, _configFilePath, null);
-                    }
-                    else
-                    {
-                        File.Move(tempFile, _configFilePath);
-                    }
-
-                    _currentConfig = snapshot;
-                    _persistedJson = json;
-                }
-                finally
-                {
-                    if (File.Exists(tempFile))
-                    {
-                        try { File.Delete(tempFile); } catch { }
-                    }
-                }
+                AtomicJsonDocumentStore.WriteAtomic(_configFilePath, json, ConfigFileName);
+                _currentConfig = snapshot;
+                _persistedJson = json;
             }
         }
 

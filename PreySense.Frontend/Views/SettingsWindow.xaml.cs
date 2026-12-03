@@ -59,5 +59,15 @@ namespace PreySense.Frontend.Views
             dialog.ShowDialog();
         }
 
+        private void BtnOpenHardwareDiagnostics_Click(object sender, RoutedEventArgs e)
+        {
+            if (DataContext is not ViewModels.MainViewModel vm) return;
+            var dialog = new DiagnosticsWindow(vm.HardwareService)
+            {
+                Owner = this
+            };
+            dialog.ShowDialog();
+        }
+
     }
 }
