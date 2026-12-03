@@ -67,7 +67,7 @@ public sealed class WpfFanCurveControl : FrameworkElement
     }
 
     public const int MinCelsius = 30;
-    public const int MaxCelsius = 100;
+    public const int MaxCelsius = 110;
 
     private Rect Plot => new(42, 14, Math.Max(1, ActualWidth - 58), Math.Max(1, ActualHeight - 42));
     private int PointCount => Values.Length;

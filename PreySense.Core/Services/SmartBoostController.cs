@@ -21,6 +21,12 @@ public sealed class SmartBoostController
     private int _prevTemp;
     private long _prevTimestampMs;
     private double _tempSlopePerSec;
+    private int? _activeCpuLimitC;
+
+    public int? ActiveCpuThrottleLimitCelsius
+    {
+        get { lock (_gate) return _activeCpuLimitC; }
+    }
 
     public bool IsEnabled { get; set; } = true;
     public int BasePerfBoostMode { get; set; } = 2; // 2=Aggressive default
@@ -78,7 +84,7 @@ public sealed class SmartBoostController
         }
     }
 
-    public void ProcessTelemetry(int? cpuTemp, long? timestampMs = null)
+    public void ProcessTelemetry(int? cpuTemp, long? timestampMs = null, int? cpuThrottleLimitC = null)
     {
         int? modeToApply = null;
         string? logMessage = null;
@@ -86,6 +92,7 @@ public sealed class SmartBoostController
 
         lock (_gate)
         {
+            _activeCpuLimitC = cpuThrottleLimitC is >= 65 and <= 115 ? cpuThrottleLimitC : null;
             if (!IsEnabled || BasePerfBoostMode <= 0)
             {
                 if (_currentTier > 0)
@@ -112,7 +119,7 @@ public sealed class SmartBoostController
                     : 0.0;
                 double effectiveTemp = temp + lookahead;
 
-                int desiredTier = ComputeDesiredTier(temp, effectiveTemp);
+                int desiredTier = ComputeDesiredTier(temp, effectiveTemp, _activeCpuLimitC);
                 if (desiredTier > _currentTier)
                 {
                     int previousTier = _currentTier;
@@ -128,7 +135,7 @@ public sealed class SmartBoostController
                 }
                 else if (_currentTier > 0 && desiredTier < _currentTier)
                 {
-                    var (recoveryTemp, requiredSamples) = RecoveryPolicyForTier(_currentTier);
+                    var (recoveryTemp, requiredSamples) = RecoveryPolicyForTier(_currentTier, _activeCpuLimitC);
                     if (temp <= recoveryTemp && _tempSlopePerSec <= 0.5)
                     {
                         _recoveryCount++;
@@ -212,8 +219,24 @@ public sealed class SmartBoostController
         _hasPrevSample = true;
     }
 
-    private int ComputeDesiredTier(int temp, double effectiveTemp)
+    private int ComputeDesiredTier(int temp, double effectiveTemp, int? cpuLimitC)
     {
+        if (cpuLimitC is int limit)
+        {
+            int soft = Math.Clamp(limit - 7, 60, 105);
+            int moderate = Math.Clamp(limit - 4, soft + 1, 108);
+            int emergency = Math.Clamp(limit - 2, moderate + 1, 110);
+            int emergencyPredictive = Math.Clamp(limit, emergency + 1, 112);
+
+            if (temp >= emergency || effectiveTemp >= emergencyPredictive)
+                return 3;
+            if (effectiveTemp >= moderate)
+                return 2;
+            if (effectiveTemp >= soft)
+                return 1;
+            return 0;
+        }
+
         if (temp >= EmergencyThrottleCelsius || effectiveTemp >= EmergencyPredictiveCelsius)
             return 3;
         if (effectiveTemp >= ModerateThrottleCelsius)
@@ -223,12 +246,28 @@ public sealed class SmartBoostController
         return 0;
     }
 
-    private (int RecoveryTemp, int RequiredSamples) RecoveryPolicyForTier(int tier) => tier switch
+    private (int RecoveryTemp, int RequiredSamples) RecoveryPolicyForTier(int tier, int? cpuLimitC)
     {
-        3 => (EmergencyRecoveryCelsius, Math.Max(1, EmergencyRecoverySamples)),
-        2 => (ModerateRecoveryCelsius, Math.Max(1, ModerateRecoverySamples)),
-        _ => (SoftRecoveryCelsius, Math.Max(1, SoftRecoverySamples))
-    };
+        if (cpuLimitC is int limit)
+        {
+            int soft = Math.Clamp(limit - 7, 60, 105);
+            int moderate = Math.Clamp(limit - 4, soft + 1, 108);
+            int emergency = Math.Clamp(limit - 2, moderate + 1, 110);
+            return tier switch
+            {
+                3 => (emergency - 8, Math.Max(1, EmergencyRecoverySamples)),
+                2 => (moderate - 7, Math.Max(1, ModerateRecoverySamples)),
+                _ => (soft - 8, Math.Max(1, SoftRecoverySamples))
+            };
+        }
+
+        return tier switch
+        {
+            3 => (EmergencyRecoveryCelsius, Math.Max(1, EmergencyRecoverySamples)),
+            2 => (ModerateRecoveryCelsius, Math.Max(1, ModerateRecoverySamples)),
+            _ => (SoftRecoveryCelsius, Math.Max(1, SoftRecoverySamples))
+        };
+    }
 
     /// <summary>
     /// Maps a mitigation tier onto Windows PERFBOOSTMODE while never exceeding the configured base mode's aggressiveness.

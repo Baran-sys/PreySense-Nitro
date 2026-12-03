@@ -15,6 +15,7 @@ public sealed class FanCurveProfile
     public FanControlMode ControlMode { get; set; } = FanControlMode.Auto;
     public int RampUpSeconds { get; set; } = 2;
     public int RampDownSeconds { get; set; } = 4;
+    public int CooldownDwellSeconds { get; set; } = 3;
     public int HysteresisCelsius { get; set; } = 2;
     public int MinRpmFloor { get; set; } = 1800;
     public bool UseEcAutoBelowMin { get; set; } = true;
@@ -41,6 +42,7 @@ public sealed class FanCurveProfile
             ControlMode = FanControlMode.Auto,
             RampUpSeconds = 2,
             RampDownSeconds = 4,
+            CooldownDwellSeconds = 3,
             HysteresisCelsius = 2,
             MinRpmFloor = 1800,
             UseEcAutoBelowMin = true,
@@ -56,6 +58,7 @@ public sealed class FanCurveProfile
         ControlMode = ControlMode,
         RampUpSeconds = RampUpSeconds,
         RampDownSeconds = RampDownSeconds,
+        CooldownDwellSeconds = CooldownDwellSeconds,
         HysteresisCelsius = HysteresisCelsius,
         MinRpmFloor = MinRpmFloor,
         UseEcAutoBelowMin = UseEcAutoBelowMin,
@@ -71,6 +74,7 @@ public sealed class FanCurveProfile
     {
         RampUpSeconds = Math.Clamp(RampUpSeconds, 0, 10);
         RampDownSeconds = Math.Clamp(RampDownSeconds, 0, 10);
+        CooldownDwellSeconds = Math.Clamp(CooldownDwellSeconds, 0, 10);
         HysteresisCelsius = Math.Clamp(HysteresisCelsius, 0, 5);
         MinRpmFloor = Math.Clamp(MinRpmFloor, 0, 4000);
         if (!Enum.IsDefined(ControlMode)) ControlMode = FanControlMode.Auto;
@@ -475,6 +479,7 @@ public static class FanCurveStorage
             profile.ControlMode = (FanControlMode)Math.Clamp(fanMode.ControlMode, 0, 2);
             profile.RampUpSeconds = Math.Clamp(fanMode.RampUpSeconds, 0, 10);
             profile.RampDownSeconds = Math.Clamp(fanMode.RampDownSeconds, 0, 10);
+            profile.CooldownDwellSeconds = Math.Clamp(fanMode.CooldownDwellSeconds, 0, 10);
             profile.HysteresisCelsius = Math.Clamp(fanMode.HysteresisCelsius, 0, 5);
             profile.MinRpmFloor = Math.Clamp(fanMode.MinRpmFloor, 0, 4000);
             profile.UseEcAutoBelowMin = fanMode.UseEcAutoBelowMin;
@@ -532,6 +537,7 @@ public static class FanCurveStorage
                 fanMode.ControlMode = (int)saved.ControlMode;
                 fanMode.RampUpSeconds = saved.RampUpSeconds;
                 fanMode.RampDownSeconds = saved.RampDownSeconds;
+                fanMode.CooldownDwellSeconds = saved.CooldownDwellSeconds;
                 fanMode.HysteresisCelsius = saved.HysteresisCelsius;
                 fanMode.MinRpmFloor = saved.MinRpmFloor;
                 fanMode.UseEcAutoBelowMin = saved.UseEcAutoBelowMin;

@@ -4,6 +4,7 @@ using System.Management;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using PreySense;
+using PreySense.Core.Hardware;
 using PreySense.Core.Services;
 using PreySense.Mode;
 using PreySense.Rgb;
@@ -18,7 +19,23 @@ namespace PreySense.Helpers
         private ManagementObject? _cachedApgeObj;
         private ManagementObject? _cachedBatteryObj;
         private ManagementEventWatcher? _powerSourceWatcher;
+        private System.Collections.Generic.IReadOnlyList<byte>? _cachedSupportedPowerModes;
+        private bool? _dustDefenderSupported;
+        private ulong? _resolvedGpuTempSensorId;
+        private System.Collections.Generic.IReadOnlyList<AcerSensorId>? _cachedSupportedSensors;
+        private System.Collections.Generic.IReadOnlyList<AcerFanChannel>? _cachedDiscoveredFans;
+        private AcerFirmwareProfile? _cachedFirmwareProfile;
+        private readonly Lazy<AcerEcHidClient> _ecHidClient = new(() => new AcerEcHidClient(), true);
         private readonly object _lock = new();
+
+        internal AcerFirmwareProfile? FirmwareProfileOverride { get; set; }
+        internal string? FanModeOverrideForTests { get; set; }
+        public bool IsEcHidAvailable => _ecHidClient.Value.IsAvailable;
+        public AcerFirmwareProfile FirmwareProfile =>
+            FirmwareProfileOverride ?? (_cachedFirmwareProfile ??= AcerFirmwareProfile.For(
+                AcerModel.ProductName,
+                AcerModel.BiosVersion,
+                IsEcHidAvailable));
 
         public event EventHandler<PowerSourceKind>? PowerSourceChanged;
 
@@ -113,6 +130,12 @@ namespace PreySense.Helpers
                 _cachedObj = null;
                 _cachedApgeObj = null;
                 _cachedBatteryObj = null;
+                _cachedSupportedPowerModes = null;
+                _dustDefenderSupported = null;
+                _resolvedGpuTempSensorId = null;
+                _cachedSupportedSensors = null;
+                _cachedDiscoveredFans = null;
+                _cachedFirmwareProfile = null;
             }
         }
 
@@ -677,7 +700,9 @@ namespace PreySense.Helpers
         {
             if (enable)
             {
-                if (quietBaseMode is not (0x00 or 0x01 or 0x06) || !IsKnownOperatingMode(userPowerMode))
+                if (quietBaseMode is not (0x00 or 0x01 or 0x06)
+                    || !IsKnownOperatingMode(userPowerMode)
+                    || !GetSupportedPowerModes().Contains(quietBaseMode))
                     return false;
                 if (userPowerMode == quietBaseMode || (userPowerMode is 0x00 or 0x06 && quietBaseMode != 0x06))
                     return false;
@@ -688,12 +713,13 @@ namespace PreySense.Helpers
                         && _safeQuietIdleUserMode == userPowerMode
                         && _safeQuietIdleBaseMode == quietBaseMode)
                         return true;
+                }
 
-                    ulong payload = 0x0Bul | ((ulong)quietBaseMode << 8);
-                    var (success, _) = SendCommand(AcerWmi.GamingMethods.SetMiscSetting, payload);
-                    if (!success)
-                        return false;
+                if (!TryWriteOperatingModeHardware(quietBaseMode))
+                    return false;
 
+                lock (_lock)
+                {
                     _safeQuietIdleActive = true;
                     _safeQuietIdleUserMode = userPowerMode;
                     _safeQuietIdleBaseMode = quietBaseMode;
@@ -715,12 +741,13 @@ namespace PreySense.Helpers
                 restoreMode = IsKnownOperatingMode(userPowerMode) ? userPowerMode : _safeQuietIdleUserMode;
                 if (!IsKnownOperatingMode(restoreMode))
                     restoreMode = 0x01;
+            }
 
-                ulong payload = 0x0Bul | ((ulong)restoreMode << 8);
-                var (success, _) = SendCommand(AcerWmi.GamingMethods.SetMiscSetting, payload);
-                if (!success)
-                    return false;
+            if (!TryWriteOperatingModeHardware(restoreMode))
+                return false;
 
+            lock (_lock)
+            {
                 _safeQuietIdleActive = false;
                 _safeQuietIdleUserMode = restoreMode;
                 _safeQuietIdleBaseMode = restoreMode;
@@ -731,6 +758,20 @@ namespace PreySense.Helpers
             SyncWindowsPowerMode(restoreMode);
             ApplyConfiguredCpuLimitsForMode(restoreMode);
             return true;
+        }
+
+        private bool TryWriteOperatingModeHardware(byte mode)
+        {
+            if (_ecHidClient.Value.IsAvailable && _ecHidClient.Value.SupportedModes.Count > 0)
+            {
+                if (_ecHidClient.Value.TrySetOperatingMode(mode))
+                    return true;
+                AppLogger.Log($"[SafeQuietIdle] EC HID write failed for 0x{mode:X2}; falling back to WMI.");
+            }
+
+            ulong payload = 0x0Bul | ((ulong)mode << 8);
+            var (success, _) = SendCommand(AcerWmi.GamingMethods.SetMiscSetting, payload);
+            return success;
         }
 
         private static void ApplyConfiguredCpuLimitsForMode(byte userPowerMode)
@@ -788,8 +829,75 @@ namespace PreySense.Helpers
             }
         }
 
+        /// <summary>
+        /// Queries AcerGamingFunction.GetGamingMiscSetting(0x000A) for firmware-supported operating modes
+        /// without cycling hardware modes. Falls back to all known modes when 0x000A is unimplemented.
+        /// </summary>
+        public System.Collections.Generic.IReadOnlyList<byte> GetSupportedPowerModes()
+        {
+            lock (_lock)
+            {
+                if (_cachedSupportedPowerModes is { } cached)
+                    return cached;
+            }
+
+            var detected = ProbeSupportedPowerModes();
+            lock (_lock)
+            {
+                _cachedSupportedPowerModes ??= detected;
+                return _cachedSupportedPowerModes;
+            }
+        }
+
+        private System.Collections.Generic.IReadOnlyList<byte> ProbeSupportedPowerModes()
+        {
+            if (_ecHidClient.Value.IsAvailable && _ecHidClient.Value.SupportedModes.Count > 0)
+            {
+                var hidModes = _ecHidClient.Value.SupportedModes;
+                AppLogger.Log($"Supported power modes from EC HID: [{string.Join(", ", hidModes.Select(m => $"0x{m:X2}"))}]");
+                return hidModes;
+            }
+
+            var (success, output) = SendCommand(AcerWmi.GamingMethods.GetMiscSetting, 0x000Aul);
+            if (success)
+            {
+                byte mask = (byte)((output >> 8) & 0xFF);
+                var parsed = PreySense.Mode.ProfileManager.ParseSupportedProfilesMask(mask);
+                if (parsed.Count > 0)
+                {
+                    AppLogger.Log($"Supported power modes from firmware (0x000A mask=0x{mask:X2}): [{string.Join(", ", parsed.Select(m => $"0x{m:X2}"))}]");
+                    return parsed;
+                }
+            }
+            return PreySense.Mode.ProfileManager.AllModes;
+        }
+
         public bool SetPowerMode(byte mode)
         {
+            if (!GetSupportedPowerModes().Contains(mode))
+            {
+                AppLogger.Log($"SetPowerMode: mode 0x{mode:X2} is not supported by firmware; ignoring.");
+                return false;
+            }
+
+            if (_ecHidClient.Value.IsAvailable && _ecHidClient.Value.SupportedModes.Count > 0)
+            {
+                if (_ecHidClient.Value.TrySetOperatingMode(mode))
+                {
+                    lock (_lock)
+                    {
+                        _safeQuietIdleActive = false;
+                        _safeQuietIdleUserMode = mode;
+                        _safeQuietIdleBaseMode = mode;
+                        _fanTargetsInvalidated = true;
+                    }
+                    SyncWindowsPowerMode(mode);
+                    AppLogger.Log($"[SetPowerMode-Diag] SUCCESS via EC HID: mode=0x{mode:X2}");
+                    return true;
+                }
+                AppLogger.Log($"[SetPowerMode-Diag] EC HID write failed for 0x{mode:X2}; falling back to WMI.");
+            }
+
             ulong payload = (ulong)0x0B | ((ulong)mode << 8);
             AppLogger.Log($"[SetPowerMode-Diag] START: Requesting mode 0x{mode:X2} (Payload: 0x{payload:X8})");
 
@@ -836,6 +944,14 @@ namespace PreySense.Helpers
 
         public bool TryGetRawEcPowerProfileWmi(out byte mode)
         {
+            if (_ecHidClient.Value.IsAvailable && _ecHidClient.Value.SupportedModes.Count > 0
+                && _ecHidClient.Value.TryGetOperatingMode(out byte hidMode)
+                && IsKnownOperatingMode(hidMode))
+            {
+                mode = hidMode;
+                return true;
+            }
+
             var (success, output) = SendCommand(AcerWmi.GamingMethods.GetMiscSetting, 0x0Bul);
             mode = (byte)((output >> 8) & 0xFF);
             if (success && IsKnownOperatingMode(mode))
@@ -847,23 +963,166 @@ namespace PreySense.Helpers
 
         public bool TryGetPowerProfileWmi(out byte mode)
         {
+            bool safeActive;
+            byte expectedBaseMode;
+            byte userMode;
             lock (_lock)
             {
-                if (_safeQuietIdleActive && IsKnownOperatingMode(_safeQuietIdleUserMode))
+                safeActive = _safeQuietIdleActive;
+                expectedBaseMode = _safeQuietIdleBaseMode;
+                userMode = _safeQuietIdleUserMode;
+            }
+
+            if (safeActive && IsKnownOperatingMode(userMode))
+            {
+                if (TryGetRawEcPowerProfileWmi(out byte rawMode) && rawMode != expectedBaseMode)
                 {
-                    mode = _safeQuietIdleUserMode;
+                    lock (_lock)
+                    {
+                        if (_safeQuietIdleActive && _safeQuietIdleBaseMode == expectedBaseMode)
+                        {
+                            _safeQuietIdleActive = false;
+                            _safeQuietIdleUserMode = rawMode;
+                            _safeQuietIdleBaseMode = rawMode;
+                            _fanTargetsInvalidated = true;
+                        }
+                    }
+                    mode = rawMode;
                     return true;
                 }
+
+                mode = userMode;
+                return true;
             }
+
             return TryGetRawEcPowerProfileWmi(out mode);
         }
 
         private static int RoundToNearest100(int value) => value < 0 ? -1 : (int)(Math.Round(value / 100.0) * 100);
 
         public int CpuTemp => GetSensorReading(AcerWmi.Sensors.CpuTemperature);
-        public int GpuTemp => GetSensorReading(AcerWmi.Sensors.GpuTemperature);
+        public int GpuTemp => ReadGpuTemperatureSensor();
         public int CpuFanRpm => RoundToNearest100(GetSensorReading(AcerWmi.Sensors.CpuFanRpm));
         public int GpuFanRpm => RoundToNearest100(GetSensorReading(AcerWmi.Sensors.GpuFanRpm));
+
+        internal int ReadGpuTemperatureSensor()
+        {
+            lock (_lock)
+            {
+                if (_resolvedGpuTempSensorId is ulong cachedId)
+                {
+                    int v = GetSensorReading(cachedId);
+                    if (v > 0) return v;
+                    if (v < 0) _resolvedGpuTempSensorId = null;
+                    else return 0;
+                }
+
+                ulong[] candidates =
+                [
+                    AcerWmi.Sensors.GpuTemperature,
+                    AcerWmi.Sensors.GpuTemperatureFallbackA,
+                    AcerWmi.Sensors.GpuTemperatureFallbackB
+                ];
+
+                foreach (ulong id in candidates)
+                {
+                    int val = GetSensorReading(id);
+                    if (val > 0)
+                    {
+                        _resolvedGpuTempSensorId = id;
+                        return val;
+                    }
+                }
+                return 0;
+            }
+        }
+
+        public System.Collections.Generic.IReadOnlyList<AcerFanChannel> GetDiscoveredFans()
+        {
+            lock (_lock)
+            {
+                if (_cachedDiscoveredFans is not null)
+                    return _cachedDiscoveredFans;
+
+                var (success, rawMask) = SendCommand(AcerWmi.GamingMethods.GetSystemInfo, AcerWmi.Sensors.SupportedSensorsQuery);
+                var sensors = success ? AcerSensorDiscovery.DecodeSupportedSensorMask(rawMask) : Array.Empty<AcerSensorId>();
+                _cachedSupportedSensors = sensors;
+                _cachedDiscoveredFans = AcerSensorDiscovery.DiscoverFans(sensors);
+                return _cachedDiscoveredFans;
+            }
+        }
+
+        public PreySense.Core.Diagnostics.EcProbeData CollectEcProbeData()
+        {
+            var gamingMethods = GetWmiClassMethods(GetWmiObject());
+            var apgeMethods = GetWmiClassMethods(GetApgeObject());
+
+            ulong? rawMask = null;
+            var (maskOk, maskOut) = SendCommand(AcerWmi.GamingMethods.GetSystemInfo, AcerWmi.Sensors.SupportedSensorsQuery);
+            if (maskOk)
+                rawMask = maskOut;
+
+            var supportedSensors = rawMask.HasValue
+                ? AcerSensorDiscovery.DecodeSupportedSensorMask(rawMask.Value)
+                : Array.Empty<AcerSensorId>();
+            var discoveredFans = AcerSensorDiscovery.DiscoverFans(supportedSensors);
+
+            var readings = new System.Collections.Generic.Dictionary<AcerSensorId, int?>();
+            foreach (AcerSensorId id in Enum.GetValues<AcerSensorId>())
+            {
+                int val = GetSensorReading((ulong)id);
+                readings[id] = val >= 0 ? val : null;
+            }
+
+            string overrideStr = FanModeOverrideForTests ?? "Auto";
+            try
+            {
+                if (FanModeOverrideForTests is null)
+                    overrideStr = PreySense.Core.Configuration.ConfigurationService.Instance.GetCurrent().Fans.FirmwareFanModeOverride;
+            }
+            catch { }
+
+            var ecHidSnap = _ecHidClient.Value.Probe();
+            var fwProfile = FirmwareProfileOverride ?? AcerFirmwareProfile.For(AcerModel.ProductName, AcerModel.BiosVersion, ecHidSnap.Available);
+            bool effectiveFixed = fwProfile.ResolveFixedFanSpeeds(overrideStr);
+
+            int cpuLim = CpuDriverRuntime.TemperatureProvider.LastThrottleLimitCelsius
+                ?? CpuDriverRuntime.Telemetry?.LastThrottleLimitCelsius
+                ?? (CpuVendorHelper.IsAmd ? ThermalLimits.AmdCpuDefault : ThermalLimits.IntelCpuDefault);
+            int gpuLim = PreySense.Gpu.NvmlHelper.GetCachedGpuSlowdownTemp(allowLiveQuery: false) ?? ThermalLimits.GpuDefault;
+
+            return new PreySense.Core.Diagnostics.EcProbeData(
+                ModelName: AcerModel.ProductName,
+                BiosVersion: AcerModel.BiosVersion,
+                FirmwareProfile: fwProfile,
+                FanModeOverride: overrideStr,
+                EffectiveFixedFanSpeeds: effectiveFixed,
+                CpuTempSource: CpuDriverRuntime.TemperatureProvider.ActiveSourceName,
+                ThermalLimits: new ThermalLimits(cpuLim, gpuLim),
+                GamingMethods: gamingMethods,
+                ApgeMethods: apgeMethods,
+                RawSensorMask: rawMask,
+                SupportedSensors: supportedSensors,
+                DiscoveredFans: discoveredFans,
+                RawSensorReadings: readings,
+                DustDefenderSupported: IsDustDefenderSupported(),
+                DustDefenderRunning: IsDustDefenderRunning(),
+                EcHid: ecHidSnap);
+        }
+
+        private static System.Collections.Generic.IReadOnlyList<string> GetWmiClassMethods(ManagementObject? obj)
+        {
+            if (obj is null) return Array.Empty<string>();
+            try
+            {
+                using var cls = new ManagementClass(obj.ClassPath);
+                return cls.Methods.Cast<MethodData>().Select(m => m.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+            }
+            catch
+            {
+                return Array.Empty<string>();
+            }
+        }
 
         public void ApplyOverlayScheme(int modeIndex)
         {
@@ -927,6 +1186,29 @@ namespace PreySense.Helpers
         }
 
 
+
+        public bool IsDustDefenderSupported()
+        {
+            lock (_lock)
+            {
+                if (_dustDefenderSupported.HasValue)
+                    return _dustDefenderSupported.Value;
+
+                ulong? raw = SendApgeCommand(AcerWmi.ApgeMethods.GetFunction, AcerWmi.ApgeFunctions.DustDefenderQuery);
+                bool supported = raw.HasValue && ((raw.Value >> 24) & 0xFF) == 1;
+                _dustDefenderSupported = supported;
+                return supported;
+            }
+        }
+
+        public bool IsDustDefenderRunning()
+        {
+            if (!IsDustDefenderSupported())
+                return false;
+
+            ulong? raw = SendApgeCommand(AcerWmi.ApgeMethods.GetFunction, AcerWmi.ApgeFunctions.DustDefenderStatusQuery);
+            return raw.HasValue && ((raw.Value >> 24) & 0xFF) == 1;
+        }
 
         public bool GetLedTimeout()
         {
@@ -1078,11 +1360,11 @@ namespace PreySense.Helpers
             }
         }
 
-        public bool SetLcdOverdrive(bool enable)
-        {
-            var (success, _) = SendCommand(AcerWmi.GamingMethods.SetProfile, enable ? 0x1000000000010ul : 0x10ul);
-            return success;
-        }
+        public bool TryGetLcdOverdrive(out bool enabled) =>
+            new LcdOverdriveControl(SendCommand).TryGet(out enabled);
+
+        public bool SetLcdOverdrive(bool enable) =>
+            new LcdOverdriveControl(SendCommand).Set(enable);
 
         #region Direct Hardware & WMI First Control
 
@@ -1187,6 +1469,8 @@ namespace PreySense.Helpers
                 CoverLogoHid.Dispose();
             if (_oemLighting.IsValueCreated)
                 OemLighting.Dispose();
+            if (_ecHidClient.IsValueCreated)
+                _ecHidClient.Value.Dispose();
         }
     }
 }

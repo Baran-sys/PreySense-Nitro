@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using PreySense.Core.Driver;
 using PreySense.Core.Configuration;
+using PreySense.Core.Services;
 using PreySense.Helpers;
 
 namespace PreySense.Mode
@@ -16,7 +19,43 @@ namespace PreySense.Mode
 
         private static ConfigurationService Store => ConfigurationStore ?? ConfigurationService.Instance;
 
+        public static readonly IReadOnlyList<byte> AllModes = Array.AsReadOnly(new byte[] { 0x06, 0x00, 0x01, 0x04, 0x05 });
+
         public static bool IsSupportedMode(byte mode) => mode is 0 or 1 or 4 or 5 or 6;
+
+        /// <summary>
+        /// Parses the Acer WMI GetGamingMiscSetting(0x000A) bitmask byte ((output >> 8) & 0xFF)
+        /// into canonical mode order (Eco, Quiet, Balanced, Performance, Turbo).
+        /// </summary>
+        public static IReadOnlyList<byte> ParseSupportedProfilesMask(byte mask)
+        {
+            var result = new List<byte>(SourceProfileModes.Length);
+            foreach (byte mode in SourceProfileModes)
+            {
+                if ((mask & (1 << mode)) != 0)
+                    result.Add(mode);
+            }
+            return Array.AsReadOnly(result.ToArray());
+        }
+
+        public static bool IsModeAvailableForPowerSource(byte mode, PowerSourceKind powerSource)
+        {
+            if (!IsSupportedMode(mode)) return false;
+            if (powerSource == PowerSourceKind.Battery && mode is 0x04 or 0x05) return false;
+            return true;
+        }
+
+        public static IReadOnlyList<byte> GetAvailableModes(IReadOnlyList<byte> supportedModes, PowerSourceKind powerSource)
+        {
+            if (supportedModes is null || supportedModes.Count == 0) return Array.Empty<byte>();
+            var available = new List<byte>(supportedModes.Count);
+            foreach (byte mode in SourceProfileModes)
+            {
+                if (supportedModes.Contains(mode) && IsModeAvailableForPowerSource(mode, powerSource))
+                    available.Add(mode);
+            }
+            return Array.AsReadOnly(available.ToArray());
+        }
 
         /// <summary>
         /// Maps a WMI power mode code to a profile name.

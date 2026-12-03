@@ -68,6 +68,11 @@
                             Minimum="0" Maximum="10" SmallChange="1" LargeChange="1" TickFrequency="1"
                             IsSnapToTickEnabled="True" Value="4" ValueText="4 s"
                             ValueChanged="CurveSlider_ValueChanged" Margin="0,0,0,2"/>
+                        <controls:SettingSliderRow x:Name="CooldownDwellRow" Title="Cooldown Dwell"
+                            ToolTip="Hold current fan speed for this many seconds before ramping down after temperatures drop, eliminating revving during burst loads."
+                            Minimum="0" Maximum="10" SmallChange="1" LargeChange="1" TickFrequency="1"
+                            IsSnapToTickEnabled="True" Value="3" ValueText="3 s"
+                            ValueChanged="CurveSlider_ValueChanged" Margin="0,0,0,2"/>
                         <controls:SettingSliderRow x:Name="HysteresisRow" Title="Hysteresis"
                             ToolTip="Temperature buffer (°C) that must drop before lowering fan speed, stopping rapid revving at threshold boundaries."
                             Minimum="0" Maximum="5" SmallChange="1" LargeChange="1" TickFrequency="1"

@@ -299,6 +299,7 @@ public partial class FanCurveWindow : Window
             : CustomOption.IsChecked == true ? FanControlMode.Custom : FanControlMode.Auto;
         _profile.RampUpSeconds = Math.Clamp((int)Math.Round(RampUpRow.Value), 0, 10);
         _profile.RampDownSeconds = Math.Clamp((int)Math.Round(RampDownRow.Value), 0, 10);
+        _profile.CooldownDwellSeconds = Math.Clamp((int)Math.Round(CooldownDwellRow.Value), 0, 10);
         _profile.HysteresisCelsius = Math.Clamp((int)Math.Round(HysteresisRow.Value), 0, 5);
         int minAllowed = (int)Math.Round(MinRpmFloorRow.Minimum);
         int maxAllowed = (int)Math.Round(MinRpmFloorRow.Maximum);
@@ -317,6 +318,7 @@ public partial class FanCurveWindow : Window
         CustomOption.IsChecked = _profile.ControlMode == FanControlMode.Custom;
         RampUpRow.Value = Math.Clamp(_profile.RampUpSeconds, 0, 10);
         RampDownRow.Value = Math.Clamp(_profile.RampDownSeconds, 0, 10);
+        CooldownDwellRow.Value = Math.Clamp(_profile.CooldownDwellSeconds, 0, 10);
         HysteresisRow.Value = Math.Clamp(_profile.HysteresisCelsius, 0, 5);
         UpdateMinRpmFloorBounds(GetActiveCalibration());
         UseEcAutoBelowMinRow.IsChecked = _profile.UseEcAutoBelowMin;
@@ -390,6 +392,8 @@ public partial class FanCurveWindow : Window
             RampUpRow.ValueText = $"{Math.Clamp((int)Math.Round(RampUpRow.Value), 0, 10)} s";
         if (RampDownRow != null)
             RampDownRow.ValueText = $"{Math.Clamp((int)Math.Round(RampDownRow.Value), 0, 10)} s";
+        if (CooldownDwellRow != null)
+            CooldownDwellRow.ValueText = $"{Math.Clamp((int)Math.Round(CooldownDwellRow.Value), 0, 10)} s";
         if (HysteresisRow != null)
             HysteresisRow.ValueText = $"{Math.Clamp((int)Math.Round(HysteresisRow.Value), 0, 5)} °C";
     }
