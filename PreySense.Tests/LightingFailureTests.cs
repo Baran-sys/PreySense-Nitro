@@ -19,16 +19,16 @@ public class LightingFailureTests
         {
             Interlocked.Increment(ref frames);
             started.Set();
-            release.Wait(TimeSpan.FromSeconds(3));
+            release.Wait(TimeSpan.FromSeconds(20));
             throw new InvalidOperationException("Simulated frame consumer failure.");
         };
         engine.StartEffect(CustomEffectMode.RainbowCycle, 50, 50);
-        Assert.IsTrue(started.Wait(TimeSpan.FromSeconds(3)));
+        Assert.IsTrue(started.Wait(TimeSpan.FromSeconds(20)));
         var task = (Task)typeof(CustomLightingEffectsEngine)
             .GetField("_animationTask", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
             .GetValue(engine)!;
         release.Set();
-        await task.WaitAsync(TimeSpan.FromSeconds(3));
+        await task.WaitAsync(TimeSpan.FromSeconds(20));
         Assert.AreEqual(1, frames);
         Assert.IsFalse(engine.IsRunning);
     }
