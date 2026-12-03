@@ -13,8 +13,12 @@ public static class CpuVendorHelper
     private static readonly Lazy<bool> _isIntelCpu = new(DetectIntelCpu);
 
     public static string Vendor => _cpuVendorString.Value;
-    public static bool IsAmd => _isAmdCpu.Value;
-    public static bool IsIntel => _isIntelCpu.Value;
+    // Test-only hook so vendor-specific logic can be exercised independently of the host CPU
+    // (e.g. GitHub runners are AMD EPYC while most dev machines are Intel).
+    internal static bool? IsAmdOverrideForTests { get; set; }
+
+    public static bool IsAmd => IsAmdOverrideForTests ?? _isAmdCpu.Value;
+    public static bool IsIntel => IsAmdOverrideForTests is bool amd ? !amd : _isIntelCpu.Value;
 
     private static string DetectVendorString()
     {

@@ -29,8 +29,15 @@ public class TuningCalibrationTests
         typeof(MainViewModel).GetField("_modeSwitchGate", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(_vm, new SemaphoreSlim(1, 1));
         typeof(MainViewModel).GetField("_modeSwitchDebounceLock", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(_vm, new object());
         _vm.TuningConfigurationStore = _store;
+        // These tests cover the Intel static-limit path; pin the vendor so AMD CI runners behave the same.
+        PreySense.Core.Hardware.CpuVendorHelper.IsAmdOverrideForTests = false;
     }
-    [TestCleanup] public void Cleanup() => Directory.Delete(_directory, recursive: true);
+    [TestCleanup]
+    public void Cleanup()
+    {
+        PreySense.Core.Hardware.CpuVendorHelper.IsAmdOverrideForTests = null;
+        Directory.Delete(_directory, recursive: true);
+    }
 
     [TestMethod]
     public async Task EnableWithMissingStaticLimits_RemainsOffWithoutStartingCapture()

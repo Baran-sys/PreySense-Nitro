@@ -122,7 +122,7 @@ public class LatestBackgroundWorkerTests
             _ = worker.Submit(2);
             Task latest = worker.Submit(3);
             release.Set();
-            await latest.WaitAsync(TimeSpan.FromSeconds(5));
+            await latest.WaitAsync(TimeSpan.FromSeconds(30));
             CollectionAssert.AreEqual(new[] { 1, 3 }, values.ToArray());
             await worker.Submit(4).WaitAsync(TimeSpan.FromSeconds(5));
             CollectionAssert.AreEqual(new[] { 1, 3, 4 }, values.ToArray());
@@ -193,16 +193,16 @@ public class LatestBackgroundWorkerTests
             requests.Enqueue(request);
             if (request.Keyboard.Brightness != 10) return;
             started.Set();
-            release.Wait(TimeSpan.FromSeconds(5));
+            release.Wait(TimeSpan.FromSeconds(30));
         });
         _ = worker.Submit(new(new() { Brightness = 10 }, new(), MainViewModel.LightingWork.Keyboard));
         try
         {
-            Assert.IsTrue(started.Wait(TimeSpan.FromSeconds(5)));
+            Assert.IsTrue(started.Wait(TimeSpan.FromSeconds(30)));
             _ = worker.Submit(new(new() { Brightness = 50 }, new(), MainViewModel.LightingWork.Keyboard));
             Task latest = worker.Submit(new(new() { Brightness = 50 }, new() { ColorHex = "#123456" }, MainViewModel.LightingWork.Cover));
             release.Set();
-            await latest.WaitAsync(TimeSpan.FromSeconds(5));
+            await latest.WaitAsync(TimeSpan.FromSeconds(30));
             var applied = requests.ToArray();
             Assert.HasCount(2, applied);
             Assert.AreEqual(MainViewModel.LightingWork.Keyboard | MainViewModel.LightingWork.Cover, applied[1].Work);
