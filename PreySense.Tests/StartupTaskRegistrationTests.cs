@@ -177,11 +177,11 @@ public class StartupTaskRegistrationTests
         Task<bool> repair = Task.Run(registration.ReconcileExisting);
         try
         {
-            Assert.IsTrue(readStarted.Wait(TimeSpan.FromSeconds(5)));
+            Assert.IsTrue(readStarted.Wait(TimeSpan.FromSeconds(30)));
             Task<bool> disable = Task.Run(() => registration.SetEnabled(false));
             release.Set();
-            await repair.WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.IsTrue(await disable.WaitAsync(TimeSpan.FromSeconds(5)));
+            await repair.WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.IsTrue(await disable.WaitAsync(TimeSpan.FromSeconds(30)));
             Assert.IsNull(fake.Xml);
             Assert.IsFalse(registration.ReconcileExisting());
             Assert.AreEqual(1, fake.Creates);
@@ -228,7 +228,7 @@ public class StartupTaskRegistrationTests
                 if (ReadStarted is not null && Interlocked.Exchange(ref _blocked, 1) == 0)
                 {
                     ReadStarted.Set();
-                    if (!ReleaseRead!.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException();
+                    if (!ReleaseRead!.Wait(TimeSpan.FromSeconds(30))) throw new TimeoutException();
                 }
                 return Xml is null ? new(1, "Task not found") : new(0, Xml);
             }

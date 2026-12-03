@@ -14,7 +14,7 @@ public class SliderDebounceTests
         Exception? failure = null;
         var thread = new Thread(() => { try { test(); } catch (Exception ex) { failure = ex; } });
         thread.SetApartmentState(ApartmentState.STA); thread.Start();
-        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(5)));
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(30)));
         if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }
 

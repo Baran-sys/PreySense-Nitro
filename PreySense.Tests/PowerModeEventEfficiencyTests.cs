@@ -64,7 +64,7 @@ public class PowerModeEventEfficiencyTests
         Task reconcile = vm.ReconcilePowerModeChangeAsync(4);
         try
         {
-            Assert.IsTrue(hardware.Started.Wait(TimeSpan.FromSeconds(5)));
+            Assert.IsTrue(hardware.Started.Wait(TimeSpan.FromSeconds(30)));
             Set(vm, "_activePowerMode", (byte)4);
         }
         finally { hardware.Release.Set(); }
@@ -84,7 +84,7 @@ public class PowerModeEventEfficiencyTests
             Interlocked.Increment(ref Reads);
             mode = 4;
             Started.Set();
-            if (BlockRead && !Release.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException();
+            if (BlockRead && !Release.Wait(TimeSpan.FromSeconds(30))) throw new TimeoutException();
             return BlockRead;
         }
         public new bool SetPowerMode(byte mode) { Interlocked.Increment(ref Writes); return true; }

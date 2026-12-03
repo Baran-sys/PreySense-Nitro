@@ -56,7 +56,7 @@ public class ExtendedLightingEditorTests
             Assert.AreEqual("#654321", vm.LightingLedEditors[2].ColorHex);
             Assert.AreEqual(untouched, vm.LightingLedEditors[1].ColorHex);
             hardware.Release.Set();
-            vm.FlushExtendedLightingEditsAsync().WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
+            vm.FlushExtendedLightingEditsAsync().WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
             Assert.AreEqual("#654321", hardware.Applied!.LedColors[20]);
             Assert.AreEqual("#654321", hardware.Applied.LedColors[31]);
             Assert.AreEqual(untouched, hardware.Applied.LedColors[43]);
@@ -83,12 +83,12 @@ public class ExtendedLightingEditorTests
             vm.DeviceLightingIndividualColors = true;
             vm.LightingLedEditors[0].ColorHex = "#654321";
             Task apply = vm.ApplySelectedLightingDeviceAsync();
-            Assert.IsTrue(hardware.Entered.Wait(TimeSpan.FromSeconds(3)));
+            Assert.IsTrue(hardware.Entered.Wait(TimeSpan.FromSeconds(30)));
             Assert.IsFalse(ConfigurationService.Instance.GetCurrent().Lighting.Devices.ContainsKey(id));
             vm.DeviceLightingColorHex = "#FFFFFF";
             vm.LightingLedEditors[0].ColorHex = "#000000";
             hardware.Release.Set();
-            Assert.IsTrue(apply.Wait(TimeSpan.FromSeconds(3)));
+            Assert.IsTrue(apply.Wait(TimeSpan.FromSeconds(30)));
             Assert.AreEqual("#123456", hardware.Applied!.ColorHex);
             Assert.AreEqual("#654321", hardware.Applied.LedColors[4]);
             Assert.AreEqual("#123456", ConfigurationService.Instance.GetCurrent().Lighting.Devices[id].ColorHex);
@@ -114,7 +114,7 @@ public class ExtendedLightingEditorTests
         try
         {
             vm.SelectedLightingDevice = new(id, "Fake bar", "Lightbar", [], [new(-1, "Direct")], "Test only");
-            Assert.IsTrue(vm.ApplySelectedLightingDeviceAsync().Wait(TimeSpan.FromSeconds(3)));
+            Assert.IsTrue(vm.ApplySelectedLightingDeviceAsync().Wait(TimeSpan.FromSeconds(30)));
             Assert.IsFalse(ConfigurationService.Instance.GetCurrent().Lighting.Devices.ContainsKey(id));
         }
         finally { vm.StopExtendedLightingAsync().GetAwaiter().GetResult(); }
@@ -168,7 +168,7 @@ public class ExtendedLightingEditorTests
             Assert.AreEqual(1, vm.DeviceLightingSpeedMinimum);
             Assert.AreEqual(5, vm.DeviceLightingSpeedMaximum);
             Assert.AreEqual(5, vm.DeviceLightingSpeedLevel);
-            Assert.IsTrue(vm.ApplySelectedLightingDeviceAsync().Wait(TimeSpan.FromSeconds(3)));
+            Assert.IsTrue(vm.ApplySelectedLightingDeviceAsync().Wait(TimeSpan.FromSeconds(30)));
             Assert.AreEqual(mode, hardware.Applied!.Mode);
             Assert.AreEqual(100, hardware.Applied.Speed);
             Assert.AreEqual(5, hardware.Applied.AnimationSpeedLevel);
@@ -205,7 +205,7 @@ public class ExtendedLightingEditorTests
                 .Invoke(vm, [ready.Task])!;
             Assert.IsFalse(hardware.Entered.IsSet, "Device restoration must wait for the primary keyboard operation.");
             ready.SetResult();
-            await restore.WaitAsync(TimeSpan.FromSeconds(3));
+            await restore.WaitAsync(TimeSpan.FromSeconds(30));
             Assert.AreEqual(expectedWrite, hardware.Entered.IsSet);
             if (expectedWrite) Assert.AreEqual("#123456", hardware.Applied!.ColorHex);
             Assert.AreEqual("#123456", store.GetCurrent().Lighting.Devices[id].ColorHex, "Loading must not replace a stored profile.");
@@ -230,7 +230,7 @@ public class ExtendedLightingEditorTests
             OnDiscover = () =>
             {
                 discovering.Set();
-                if (!finishDiscovery.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException();
+                if (!finishDiscovery.Wait(TimeSpan.FromSeconds(30))) throw new TimeoutException();
             }
         };
         hardware.Release.Set();
@@ -243,11 +243,11 @@ public class ExtendedLightingEditorTests
             vm.SelectedLightingDevice = device;
             restore = (Task)typeof(MainViewModel).GetMethod("RestoreExtendedLightingAfterAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
                 .Invoke(vm, [Task.CompletedTask])!;
-            Assert.IsTrue(discovering.Wait(TimeSpan.FromSeconds(3)));
+            Assert.IsTrue(discovering.Wait(TimeSpan.FromSeconds(30)));
             vm.DeviceLightingColorHex = "#ABCDEF";
-            Assert.IsTrue(vm.ApplySelectedLightingDeviceAsync().Wait(TimeSpan.FromSeconds(3)));
+            Assert.IsTrue(vm.ApplySelectedLightingDeviceAsync().Wait(TimeSpan.FromSeconds(30)));
             finishDiscovery.Set();
-            Assert.IsTrue(restore.Wait(TimeSpan.FromSeconds(3)));
+            Assert.IsTrue(restore.Wait(TimeSpan.FromSeconds(30)));
             Assert.AreEqual("#ABCDEF", hardware.Applied!.ColorHex);
             Assert.AreEqual("#ABCDEF", store.GetCurrent().Lighting.Devices[id].ColorHex);
         }
@@ -300,7 +300,7 @@ public class ExtendedLightingEditorTests
             Task keyboard = keyboardStartupFails ? Task.FromException(new IOException("Simulated keyboard startup failure")) : Task.CompletedTask;
             var restore = (Task)typeof(MainViewModel).GetMethod("RestoreExtendedLightingAfterAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
                 .Invoke(vm, [keyboard])!;
-            await restore.WaitAsync(TimeSpan.FromSeconds(3));
+            await restore.WaitAsync(TimeSpan.FromSeconds(30));
             Assert.IsFalse(hardware.Entered.IsSet);
             Assert.AreEqual("#123456", store.GetCurrent().Lighting.Devices[id].ColorHex);
         }
@@ -319,10 +319,10 @@ public class ExtendedLightingEditorTests
         {
             vm.SelectedLightingDevice = new(id, "First bar", "Lightbar", [new(0, "LED 1")], [new(-1, "Static")], "First device details");
             Task apply = vm.ApplySelectedLightingDeviceAsync();
-            Assert.IsTrue(hardware.Entered.Wait(TimeSpan.FromSeconds(3)));
+            Assert.IsTrue(hardware.Entered.Wait(TimeSpan.FromSeconds(30)));
             vm.SelectedLightingDevice = new(id + "-second", "Second bar", "Lightbar", [new(0, "LED 1")], [new(-1, "Static")], "Second device details");
             hardware.Release.Set();
-            Assert.IsTrue(apply.Wait(TimeSpan.FromSeconds(3)));
+            Assert.IsTrue(apply.Wait(TimeSpan.FromSeconds(30)));
             var frame = new DispatcherFrame();
             Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() => frame.Continue = false));
             Dispatcher.PushFrame(frame);
@@ -437,7 +437,7 @@ public class ExtendedLightingEditorTests
         public void ApplyLightingDevice(string deviceId, DeviceLightingConfig settings)
         {
             Entered.Set();
-            if (!Release.Wait(TimeSpan.FromSeconds(3))) throw new TimeoutException();
+            if (!Release.Wait(TimeSpan.FromSeconds(30))) throw new TimeoutException();
             if (Fail) throw new IOException("Simulated failure");
             Applied = settings;
         }

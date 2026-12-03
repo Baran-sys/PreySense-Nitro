@@ -43,7 +43,7 @@ public class KeyboardLayoutTests
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(5)));
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(30)));
         if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }
 

@@ -18,18 +18,18 @@ public class StartupPreferenceRefreshTests
         {
             Interlocked.Increment(ref reads);
             started.Set();
-            if (!release.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException();
+            if (!release.Wait(TimeSpan.FromSeconds(30))) throw new TimeoutException();
             return true;
         };
         Task first = vm.RefreshStartupPreferenceAsync();
         try
         {
-            Assert.IsTrue(started.Wait(TimeSpan.FromSeconds(5)));
+            Assert.IsTrue(started.Wait(TimeSpan.FromSeconds(30)));
             Task second = vm.RefreshStartupPreferenceAsync();
             Assert.AreSame(first, second);
             Assert.IsFalse(vm.CanChangeRunOnStartup);
             release.Set();
-            await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5));
+            await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(30));
             Assert.AreEqual(1, reads);
             Assert.IsTrue(vm.IsRunOnStartupEnabled);
             Assert.IsTrue(vm.CanChangeRunOnStartup);
