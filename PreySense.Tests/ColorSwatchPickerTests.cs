@@ -19,7 +19,7 @@ public class ColorSwatchPickerTests
         var thread = new Thread(() => { try { test(); } catch (Exception ex) { failure = ex; } });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(5)));
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(30)));
         if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }
 

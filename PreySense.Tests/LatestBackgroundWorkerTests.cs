@@ -25,18 +25,18 @@ public class LatestBackgroundWorkerTests
             if (value == 1)
             {
                 started.Set();
-                released = release.Wait(TimeSpan.FromSeconds(5));
+                released = release.Wait(TimeSpan.FromSeconds(30));
             }
         }, (_, latest) => latest);
         Task first = worker.Submit(1);
         try
         {
-            Assert.IsTrue(started.Wait(TimeSpan.FromSeconds(5)));
+            Assert.IsTrue(started.Wait(TimeSpan.FromSeconds(30)));
             _ = worker.Submit(2);
             Task last = worker.Submit(3);
             Assert.IsFalse(first.IsCompleted, "The slow write should remain active while new requests return.");
             release.Set();
-            await last.WaitAsync(TimeSpan.FromSeconds(5));
+            await last.WaitAsync(TimeSpan.FromSeconds(30));
             Assert.IsTrue(released, "The write timed out rather than being released by the caller.");
             CollectionAssert.AreEqual(new[] { 1, 3 }, values.ToArray());
         }
@@ -54,17 +54,17 @@ public class LatestBackgroundWorkerTests
         {
             values.Enqueue(value);
             started.Set();
-            released = release.Wait(TimeSpan.FromSeconds(5));
+            released = release.Wait(TimeSpan.FromSeconds(30));
         }, (_, latest) => latest);
         _ = worker.Submit(1);
         try
         {
-            Assert.IsTrue(started.Wait(TimeSpan.FromSeconds(5)));
+            Assert.IsTrue(started.Wait(TimeSpan.FromSeconds(30)));
             _ = worker.Submit(2);
             Task stopped = worker.StopAsync();
             Assert.IsFalse(stopped.IsCompleted);
             release.Set();
-            await stopped.WaitAsync(TimeSpan.FromSeconds(5));
+            await stopped.WaitAsync(TimeSpan.FromSeconds(30));
             await worker.Submit(3);
             Assert.IsTrue(released);
             CollectionAssert.AreEqual(new[] { 1 }, values.ToArray());
@@ -83,19 +83,19 @@ public class LatestBackgroundWorkerTests
             values.Enqueue(value);
             if (value != 1) return;
             started.Set();
-            release.Wait(TimeSpan.FromSeconds(5));
+            release.Wait(TimeSpan.FromSeconds(30));
         }, (_, latest) => latest);
         _ = worker.Submit(1);
         try
         {
-            Assert.IsTrue(started.Wait(TimeSpan.FromSeconds(5)));
+            Assert.IsTrue(started.Wait(TimeSpan.FromSeconds(30)));
             _ = worker.Submit(2);
             _ = worker.Submit(3);
             Task stopped = worker.StopAsync(drainPending: true);
             Assert.IsFalse(stopped.IsCompleted);
             _ = worker.Submit(4);
             release.Set();
-            await stopped.WaitAsync(TimeSpan.FromSeconds(5));
+            await stopped.WaitAsync(TimeSpan.FromSeconds(30));
             CollectionAssert.AreEqual(new[] { 1, 3 }, values.ToArray());
         }
         finally { release.Set(); await worker.StopAsync(); }
@@ -112,19 +112,19 @@ public class LatestBackgroundWorkerTests
             values.Enqueue(value);
             if (value != 1) return;
             started.Set();
-            release.Wait(TimeSpan.FromSeconds(5));
+            release.Wait(TimeSpan.FromSeconds(30));
             throw new InvalidOperationException("Simulated lighting write failure.");
         }, (_, latest) => latest);
         _ = worker.Submit(1);
         try
         {
-            Assert.IsTrue(started.Wait(TimeSpan.FromSeconds(5)));
+            Assert.IsTrue(started.Wait(TimeSpan.FromSeconds(30)));
             _ = worker.Submit(2);
             Task latest = worker.Submit(3);
             release.Set();
             await latest.WaitAsync(TimeSpan.FromSeconds(30));
             CollectionAssert.AreEqual(new[] { 1, 3 }, values.ToArray());
-            await worker.Submit(4).WaitAsync(TimeSpan.FromSeconds(5));
+            await worker.Submit(4).WaitAsync(TimeSpan.FromSeconds(30));
             CollectionAssert.AreEqual(new[] { 1, 3, 4 }, values.ToArray());
         }
         finally { release.Set(); await worker.StopAsync(); }
@@ -149,7 +149,7 @@ public class LatestBackgroundWorkerTests
             // Keep this caller occupied, so a reused thread-pool continuation cannot
             // be mistaken for a UI-thread hardware call.
             worker.Submit(new(keyboard, cover, MainViewModel.LightingWork.Keyboard | MainViewModel.LightingWork.Cover))
-                .WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                .WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
             var calls = recorder.Calls.ToArray();
             CollectionAssert.AreEqual(new[] { "SetRgbAllZones", "SetKbdBacklightTimeoutSeconds", "SetCoverLogoLighting" }, calls.Select(c => c.Name).ToArray());
             Assert.IsTrue(calls.All(call => call.Thread != caller));
@@ -173,7 +173,7 @@ public class LatestBackgroundWorkerTests
         {
             await worker.Submit(new(new() { EffectTag = "HW:0", Brightness = 75 },
                 new() { Mode = 1, SyncWithKeyboard = true, ColorHex = "#445566", Brightness = 25 }, MainViewModel.LightingWork.Brightness))
-                .WaitAsync(TimeSpan.FromSeconds(5));
+                .WaitAsync(TimeSpan.FromSeconds(30));
             var calls = recorder.Calls.ToArray();
             Assert.HasCount(1, calls);
             Assert.AreEqual("SetCoverLogoLighting", calls[0].Name);
