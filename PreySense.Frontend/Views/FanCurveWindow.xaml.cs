@@ -54,6 +54,7 @@ public partial class FanCurveWindow : Window
             _mode = Vm.ActivePowerMode;
             ProfileRow.SelectedItem = ProfileManager.ModeToProfileName(_mode);
             SyncAllModesRow.IsChecked = ConfigurationService.Instance.GetCurrent().General.SyncAllFanModes;
+            RefreshDirectEcControlPresentation();
             _loading = false;
             LoadProfile();
             UpdateCalibrationStatus();
@@ -70,6 +71,12 @@ public partial class FanCurveWindow : Window
         UseEcAutoBelowMinRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent, new RoutedEventHandler(UseEcAutoBelowMin_Changed));
         SafeQuietIdleBaseRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent, new RoutedEventHandler(SafeQuietIdleBase_Changed));
         SafeQuietIdleBaseRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent, new RoutedEventHandler(SafeQuietIdleBase_Changed));
+        AllowZeroRpmSilentIdleRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent, new RoutedEventHandler(AllowZeroRpmSilentIdle_Changed));
+        AllowZeroRpmSilentIdleRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent, new RoutedEventHandler(AllowZeroRpmSilentIdle_Changed));
+        UseDirectEcFanControlRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent, new RoutedEventHandler(UseDirectEcFanControl_Changed));
+        UseDirectEcFanControlRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent, new RoutedEventHandler(UseDirectEcFanControl_Changed));
+        AcousticFanBalancingRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent, new RoutedEventHandler(AcousticFanBalancing_Changed));
+        AcousticFanBalancingRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent, new RoutedEventHandler(AcousticFanBalancing_Changed));
     }
 
     private void OnFanWindowSnapshot(TelemetrySnapshot snapshot)
@@ -141,11 +148,33 @@ public partial class FanCurveWindow : Window
         return fanCal is { EcAutoBaselineRpm: > 0 } ? fanCal.EcAutoBaselineRpm : 1800;
     }
 
+    private void RefreshDirectEcControlPresentation()
+    {
+        if (UseDirectEcFanControlRow == null)
+            return;
+        bool supported = Vm?.IsDirectEcFanControlSupported == true;
+        UseDirectEcFanControlRow.Visibility = supported ? Visibility.Visible : Visibility.Collapsed;
+        var profile = Vm?.ActiveDirectEcProfile;
+        if (supported && profile is not null)
+        {
+            UseDirectEcFanControlRow.Title = LocalizationService.Format(
+                "Direct EC {0}-Step Fan Control",
+                profile.StepCount);
+        }
+    }
+
     private string FormatZeroRpmRoutingText(FanCalibrationData? cal)
     {
         bool useEcAuto = UseEcAutoBelowMinRow?.IsChecked == true;
         if (useEcAuto)
         {
+            if (AllowZeroRpmSilentIdleRow?.IsChecked == true && UseDirectEcFanControlRow?.IsChecked == true && Vm?.IsDirectEcFanControlSupported == true)
+            {
+                byte maxLvl = Vm.ActiveDirectEcProfile?.MaxDirectLevel ?? PreySense.Core.Hardware.CompalDirectEcFanController.MaxDirectLevel;
+                return LocalizationService.Format("0 RPM -> Direct-EC Fan Stop (0/{0})", maxLvl);
+            }
+            if (AllowZeroRpmSilentIdleRow?.IsChecked == true && cal is { ManualZeroStopsFans: true })
+                return LocalizationService.Translate("0 RPM -> Fan Stop (0 RPM)");
             int autoRpm = GetEffectiveAutoBaselineRpm(cal, _gpu);
             return LocalizationService.Format("0 RPM -> Auto (~{0} RPM)", autoRpm);
         }
@@ -206,6 +235,8 @@ public partial class FanCurveWindow : Window
                         idleGpu);
                 }
             }
+            if (cal.ManualZeroStopsFans)
+                baseText += " | " + LocalizationService.Translate("0 RPM Capable");
         }
 
         return baseText;
@@ -228,6 +259,13 @@ public partial class FanCurveWindow : Window
 
         var cal = GetActiveCalibration();
         string baseText = FormatCalibrationStatusSummary(cal);
+
+        if (Vm?.IsDirectEcFanControlSupported == true && UseDirectEcFanControlRow?.IsChecked == true)
+        {
+            var ecProfile = Vm.ActiveDirectEcProfile;
+            int steps = ecProfile?.StepCount ?? (PreySense.Core.Hardware.CompalDirectEcFanController.MaxDirectLevel + 1);
+            baseText = $"{baseText} | " + LocalizationService.Format("Direct-EC {0}-Step Active", steps);
+        }
 
         if (IsSelectedPointZeroRpm(cal))
             baseText = $"{baseText} | {FormatZeroRpmRoutingText(cal)}";
@@ -261,7 +299,8 @@ public partial class FanCurveWindow : Window
                         p.DutyPercent, p.StepIndex, p.TotalSteps, p.CpuRpm, p.GpuRpm, cpuTempText, gpuTempText));
             });
 
-            var result = await Vm.RunFanCalibrationAsync(progress, _calibrationCts.Token);
+            var statusProgress = new Progress<string>(msg => UpdateCalibrationStatus(msg));
+            var result = await Vm.RunFanCalibrationAsync(progress, _calibrationCts.Token, statusProgress);
             if (!result.Success)
             {
                 keepResultMessage = true;
@@ -269,6 +308,10 @@ public partial class FanCurveWindow : Window
                 return;
             }
 
+            // Reload profiles from storage so auto-activated Direct-EC or WMI best settings appear immediately.
+            _drafts.Clear();
+            RefreshDirectEcControlPresentation();
+            LoadProfile();
             var cal = GetActiveCalibration();
             _profile.SyncStagesFromPoints(cal);
             UpdateMinRpmFloorBounds(cal);
@@ -301,11 +344,15 @@ public partial class FanCurveWindow : Window
         _profile.RampDownSeconds = Math.Clamp((int)Math.Round(RampDownRow.Value), 0, 10);
         _profile.CooldownDwellSeconds = Math.Clamp((int)Math.Round(CooldownDwellRow.Value), 0, 10);
         _profile.HysteresisCelsius = Math.Clamp((int)Math.Round(HysteresisRow.Value), 0, 5);
+        _profile.IdleStopHysteresisCelsius = Math.Clamp((int)Math.Round(IdleStopHysteresisRow.Value), 0, 15);
         int minAllowed = (int)Math.Round(MinRpmFloorRow.Minimum);
         int maxAllowed = (int)Math.Round(MinRpmFloorRow.Maximum);
         _profile.MinRpmFloor = Math.Clamp((int)Math.Round(MinRpmFloorRow.Value), minAllowed, maxAllowed);
         _profile.UseEcAutoBelowMin = UseEcAutoBelowMinRow.IsChecked == true;
         _profile.SafeQuietIdleBase = SafeQuietIdleBaseRow.IsChecked == true;
+        _profile.AllowZeroRpmSilentIdle = AllowZeroRpmSilentIdleRow.IsChecked == true;
+        _profile.UseDirectEcFanControl = UseDirectEcFanControlRow.IsChecked == true;
+        _profile.AcousticFanBalancing = AcousticFanBalancingRow.IsChecked == true;
         _drafts[_mode] = _profile;
     }
 
@@ -320,9 +367,14 @@ public partial class FanCurveWindow : Window
         RampDownRow.Value = Math.Clamp(_profile.RampDownSeconds, 0, 10);
         CooldownDwellRow.Value = Math.Clamp(_profile.CooldownDwellSeconds, 0, 10);
         HysteresisRow.Value = Math.Clamp(_profile.HysteresisCelsius, 0, 5);
+        IdleStopHysteresisRow.Value = Math.Clamp(_profile.IdleStopHysteresisCelsius, 0, 15);
         UpdateMinRpmFloorBounds(GetActiveCalibration());
         UseEcAutoBelowMinRow.IsChecked = _profile.UseEcAutoBelowMin;
         SafeQuietIdleBaseRow.IsChecked = _profile.SafeQuietIdleBase;
+        AllowZeroRpmSilentIdleRow.IsChecked = _profile.AllowZeroRpmSilentIdle;
+        UseDirectEcFanControlRow.IsChecked = _profile.UseDirectEcFanControl;
+        AcousticFanBalancingRow.IsChecked = _profile.AcousticFanBalancing;
+        UpdateMinRpmFloorBounds(GetActiveCalibration());
         SyncSliderValueTexts();
         Curve.SelectedIndex = -1;
         _loading = false;
@@ -334,7 +386,11 @@ public partial class FanCurveWindow : Window
     {
         if (MinRpmFloorRow == null) return;
         int minStable = 1800;
-        if (cal != null)
+        if (UseDirectEcFanControlRow?.IsChecked == true && Vm?.IsDirectEcFanControlSupported == true)
+        {
+            minStable = FanCurveFollower.SafetyMinRpmFloor;
+        }
+        else if (cal != null)
         {
             int cpuMin = cal.Cpu is { IsCalibrated: true }
                 ? (cal.Cpu.MinQuietRpm > 0 ? cal.Cpu.MinQuietRpm : cal.Cpu.MinStableRpm)
@@ -386,6 +442,30 @@ public partial class FanCurveWindow : Window
             SaveDraft();
     }
 
+    private void AllowZeroRpmSilentIdle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        if (CustomOption.IsChecked == true)
+            SaveDraft();
+        SyncSelectedStage();
+    }
+
+    private void UseDirectEcFanControl_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        UpdateMinRpmFloorBounds(GetActiveCalibration());
+        if (CustomOption.IsChecked == true)
+            SaveDraft();
+        SyncSelectedStage();
+    }
+
+    private void AcousticFanBalancing_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        if (CustomOption.IsChecked == true)
+            SaveDraft();
+    }
+
     private void SyncSliderValueTexts()
     {
         if (RampUpRow != null)
@@ -396,6 +476,13 @@ public partial class FanCurveWindow : Window
             CooldownDwellRow.ValueText = $"{Math.Clamp((int)Math.Round(CooldownDwellRow.Value), 0, 10)} s";
         if (HysteresisRow != null)
             HysteresisRow.ValueText = $"{Math.Clamp((int)Math.Round(HysteresisRow.Value), 0, 5)} °C";
+        if (IdleStopHysteresisRow != null)
+        {
+            int idleHyst = Math.Clamp((int)Math.Round(IdleStopHysteresisRow.Value), 0, 15);
+            IdleStopHysteresisRow.ValueText = idleHyst == 0
+                ? LocalizationService.Translate("Auto")
+                : $"{idleHyst} °C";
+        }
     }
 
     internal static (int[] StageIndices, int[] Temperatures, int[] Duties, int LeadInDuty)
@@ -457,6 +544,14 @@ public partial class FanCurveWindow : Window
         Curve.Temperatures = _temperatureLabels;
         Curve.Values = _dutyValues;
         Curve.LeadInDuty = _leadInDuty;
+        var refGraph = FanCurveProfile.BuildFactoryReferenceGraph(
+            _mode,
+            _gpu,
+            PreySense.Core.Hardware.AcerModel.ProductName,
+            GetActiveCalibration());
+        Curve.ReferenceTemperatures = refGraph.Temperatures;
+        Curve.ReferenceValues = refGraph.Duties;
+        Curve.ReferenceLeadInDuty = refGraph.LeadInDuty;
         int visible = previousStage < 0 ? -1 : _visibleStageIndices.IndexOf(previousStage);
         Curve.SelectedIndex = visible;
         Curve.InvalidateVisual();

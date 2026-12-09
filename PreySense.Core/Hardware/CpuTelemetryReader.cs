@@ -113,7 +113,22 @@ public sealed class CpuTelemetryReader : IDisposable
     /// </summary>
     public static double? DiscoverReferenceClockMhz(ICpuDriverBackend? backend)
     {
-        // 1. Try CPUID Leaf 0x16 (Processor Frequency Information Leaf)
+        // 1. Prefer MSR 0xCE (PLATFORM_INFO) bits [15:8] (Maximum Non-Turbo Ratio) * 100 MHz bus clock.
+        // Per Intel SDM, IA32_MPERF increments at the nominal P1/TSC clock, and checking the backend
+        // first also ensures deterministic behavior with injected/mock backends.
+        if (backend != null && backend.IsInitialized)
+        {
+            if (backend.ReadMsr(MSR_PLATFORM_INFO, out ulong platformInfo))
+            {
+                int maxNonTurboRatio = (int)((platformInfo >> 8) & 0xFF);
+                if (maxNonTurboRatio is > 0 and <= 100)
+                {
+                    return maxNonTurboRatio * 100.0;
+                }
+            }
+        }
+
+        // 2. Fallback to CPUID Leaf 0x16 (Processor Frequency Information Leaf)
         if (X86Base.IsSupported)
         {
             try
@@ -132,19 +147,6 @@ public sealed class CpuTelemetryReader : IDisposable
             catch
             {
                 // Intrinsics failure fallback
-            }
-        }
-
-        // 2. Try MSR 0xCE (PLATFORM_INFO) bits [15:8] (Maximum Non-Turbo Ratio) * 100 MHz bus clock
-        if (backend != null && backend.IsInitialized)
-        {
-            if (backend.ReadMsr(MSR_PLATFORM_INFO, out ulong platformInfo))
-            {
-                int maxNonTurboRatio = (int)((platformInfo >> 8) & 0xFF);
-                if (maxNonTurboRatio is > 0 and <= 100)
-                {
-                    return maxNonTurboRatio * 100.0;
-                }
             }
         }
 

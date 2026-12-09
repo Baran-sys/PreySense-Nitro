@@ -26,6 +26,13 @@ public partial class MainViewModel
     private bool _sentManualZero;
     private bool _sentCpuManualZero;
     private bool _sentGpuManualZero;
+    private bool _directEcOverrideActive;
+    private byte? _sentDirectEcCpuLevel;
+    private byte? _sentDirectEcGpuLevel;
+
+    public bool IsDirectEcFanControlSupported => _hw.IsDirectEcFanControlSupported;
+    public bool IsDirectEcCandidateHardware => _hw.IsDirectEcCandidateHardware;
+    public PreySense.Core.Hardware.CompalDirectEcProfile? ActiveDirectEcProfile => _hw.ActiveDirectEcProfile;
 
     internal int[]? FanWriteBackoffMs { get; set; }
     internal Action<int>? FanRetryWait { get; set; }
@@ -74,6 +81,7 @@ public partial class MainViewModel
 
     private DateTime? _overSpeedLatchStartUtc;
     private DateTime? _lastOverSpeedUnlatchUtc;
+    private DateTime? _lastHighThermalDemandUtc;
     private bool _ecLatchReliefActive;
     private DateTime? _ecLatchReliefCoolSinceUtc;
     private int _atCpuHist0, _atCpuHist1, _atCpuHist2, _atCpuHistCount;
@@ -220,6 +228,7 @@ public partial class MainViewModel
         _ecAutoBridge?.Reset();
         _overSpeedLatchStartUtc = null;
         _lastOverSpeedUnlatchUtc = null;
+        _lastHighThermalDemandUtc = null;
         _ecLatchReliefActive = false;
         _ecLatchReliefCoolSinceUtc = null;
         _atCpuHist0 = _atCpuHist1 = _atCpuHist2 = _atCpuHistCount = 0;
@@ -555,14 +564,21 @@ public partial class MainViewModel
                 ? gpuTemp
                 : atMedianGpu;
 
+            bool useDirectEc = _runningFanProfile.UseDirectEcFanControl && _hw.IsDirectEcFanControlSupported;
+            var followerCal = useDirectEc
+                ? PreySense.Core.Hardware.CompalDirectEcFanController.CreateLinearCalibration(
+                    cal,
+                    zeroRpmCapable: cal?.ManualZeroStopsFans ?? true)
+                : cal;
+
             int smartBoostCpuFloor = 0;
             int smartBoostGpuFloor = 0;
             if (_smartBoost is { IsEnabled: true })
             {
-                int minCpuRpm = FanCurveFollower.ResolveEffectiveMinRpm(_runningFanProfile.MinRpmFloor, cal?.Cpu);
-                int maxCpuRpm = FanCurveProfile.GetMaxRpm(gpu: false, cal);
-                int minGpuRpm = FanCurveFollower.ResolveEffectiveMinRpm(_runningFanProfile.MinRpmFloor, cal?.Gpu);
-                int maxGpuRpm = FanCurveProfile.GetMaxRpm(gpu: true, cal);
+                int minCpuRpm = FanCurveFollower.ResolveEffectiveMinRpm(_runningFanProfile.MinRpmFloor, followerCal?.Cpu);
+                int maxCpuRpm = FanCurveProfile.GetMaxRpm(gpu: false, followerCal);
+                int minGpuRpm = FanCurveFollower.ResolveEffectiveMinRpm(_runningFanProfile.MinRpmFloor, followerCal?.Gpu);
+                int maxGpuRpm = FanCurveProfile.GetMaxRpm(gpu: true, followerCal);
                 int tierFloor = _smartBoost.CurrentTier >= 2 ? Math.Min(4500, maxCpuRpm) : 0;
                 smartBoostCpuFloor = Math.Max(tierFloor, AntiThrottlePolicy.ComputeCustomCpuTargetRpmFloor(antiThrottleCpuTemp, limits.CpuLimitC, minCpuRpm, maxCpuRpm));
                 smartBoostGpuFloor = AntiThrottlePolicy.ComputeGpuTargetRpmFloor(antiThrottleGpuTemp, limits.GpuLimitC, minGpuRpm, maxGpuRpm);
@@ -574,7 +590,7 @@ public partial class MainViewModel
                 telemetry.CpuRpm,
                 telemetry.GpuRpm,
                 _runningFanProfile,
-                cal,
+                followerCal,
                 nowMs,
                 minCpuRpmFloorOverride: smartBoostCpuFloor,
                 minGpuRpmFloorOverride: smartBoostGpuFloor,
@@ -596,17 +612,32 @@ public partial class MainViewModel
 
             int hardOverrideCpuC = AntiThrottlePolicy.ComputeHardOverrideCpuTemp(limits.CpuLimitC);
             int hardOverrideGpuC = AntiThrottlePolicy.ComputeHardOverrideGpuTemp(limits.GpuLimitC);
-            bool highThermalDemand = _fanFollower.EmergencyActive
+            int effHardCpuTemp = useCustomSpikeFilter && _fanFollower.LastMedianCpuTemp > 0
+                ? _fanFollower.LastMedianCpuTemp
+                : telemetry.CpuTemp;
+            int effHardGpuTemp = useCustomSpikeFilter && gpuTemp > 0 && _fanFollower.LastMedianGpuTemp > 0
+                ? _fanFollower.LastMedianGpuTemp
+                : gpuTemp;
+            bool thermalHardDemand = _fanFollower.EmergencyActive
+                || effHardCpuTemp >= hardOverrideCpuC
+                || (effHardGpuTemp > 0 && effHardGpuTemp >= hardOverrideGpuC);
+            bool highThermalDemand = thermalHardDemand
                 || telemetry.CpuTemp >= hardOverrideCpuC
                 || (gpuTemp > 0 && gpuTemp >= hardOverrideGpuC)
                 || _fanFollower.LastTargetCpuRpm >= 5700.0
                 || _fanFollower.LastTargetGpuRpm >= 5700.0;
+            if (thermalHardDemand
+                || telemetry.CpuTemp >= hardOverrideCpuC
+                || (gpuTemp > 0 && gpuTemp >= hardOverrideGpuC))
+                _lastHighThermalDemandUtc = nowUtc;
 
             if (_ecLatchReliefActive)
             {
                 if (mode is not (0x04 or 0x05)
                     || !_runningFanProfile.SafeQuietIdleBase
-                    || highThermalDemand)
+                    || highThermalDemand
+                    || gpuTemp >= 60
+                    || effHardGpuTemp >= 60)
                 {
                     _ecLatchReliefActive = false;
                     _ecLatchReliefCoolSinceUtc = null;
@@ -698,10 +729,87 @@ public partial class MainViewModel
                 }
             }
 
-            bool canUseManualZero = _runningFanProfile.SafeQuietIdleBase
+            // Opt-in 80-step Direct-EC PWM path (verified Compal AN515-58 EC 2.12 only; thermal/exit/suspend guarded).
+            if (_runningFanProfile.UseDirectEcFanControl && _hw.IsDirectEcFanControlSupported)
+            {
+                bool directEcThermalEmergency = _fanFollower.EmergencyActive
+                    || telemetry.CpuTemp >= PreySense.Core.Hardware.CompalDirectEcFanController.EmergencyCpuTempC
+                    || (gpuTemp > 0 && gpuTemp >= 82);
+
+                if (directEcThermalEmergency)
+                {
+                    if (_directEcOverrideActive)
+                    {
+                        AppLogger.Log($"[DirectEC] Thermal emergency guard (CPU {telemetry.CpuTemp}°C, GPU {gpuTemp}°C); restoring EC Auto.");
+                        _hw.RestoreDirectEcFansToAuto();
+                        _directEcOverrideActive = false;
+                        _sentDirectEcCpuLevel = null;
+                        _sentDirectEcGpuLevel = null;
+                    }
+                    // Fall through to standard WMI emergency cooling path below.
+                }
+                else
+                {
+                    bool allowZeroHere = _runningFanProfile.AllowZeroRpmSilentIdle
+                        && _runningFanProfile.UseEcAutoBelowMin
+                        && telemetry.CpuTemp > 0
+                        && telemetry.CpuTemp < 65
+                        && (gpuTemp <= 0 || gpuTemp < 58);
+
+                    if (cpu == 0 && gpu == 0)
+                    {
+                        if (allowZeroHere)
+                        {
+                            ApplyDirectEcLevelsLocked(0, 0, mode, telemetry, cal, nowUtc);
+                        }
+                        else if (_directEcOverrideActive)
+                        {
+                            _hw.RestoreDirectEcFansToAuto();
+                            _directEcOverrideActive = false;
+                            _sentDirectEcCpuLevel = null;
+                            _sentDirectEcGpuLevel = null;
+                            _sentCpuFan = _sentGpuFan = null;
+                        }
+                        LogDiagnosticSample(mode, _runningFanProfile.ControlMode, telemetry, cal);
+                        return;
+                    }
+
+                    // Active cooling on at least one fan: because INIT=0 pauses EC auto for both fans,
+                    // always assign both channels explicitly (0 only when opt-in 0 RPM is cool, else profile gentle floor).
+                    var directProfile = _hw.ActiveDirectEcProfile;
+                    byte maxDirectLevel = directProfile?.MaxDirectLevel ?? PreySense.Core.Hardware.CompalDirectEcFanController.MaxDirectLevel;
+                    byte gentleQuietLevel = directProfile?.GentleTestLevel ?? 15;
+                    byte targetCpuLvl = cpu > 0
+                        ? PreySense.Core.Hardware.CompalDirectEcFanController.DutyPercentToLevel(cpu, maxDirectLevel)
+                        : (allowZeroHere ? (byte)0 : gentleQuietLevel);
+                    byte targetGpuLvl = gpu > 0
+                        ? PreySense.Core.Hardware.CompalDirectEcFanController.DutyPercentToLevel(gpu, maxDirectLevel)
+                        : (allowZeroHere ? (byte)0 : gentleQuietLevel);
+
+                    ApplyDirectEcLevelsLocked(targetCpuLvl, targetGpuLvl, mode, telemetry, cal, nowUtc);
+                    return;
+                }
+            }
+            else if (_directEcOverrideActive)
+            {
+                _hw.RestoreDirectEcFansToAuto();
+                _directEcOverrideActive = false;
+                _sentDirectEcCpuLevel = null;
+                _sentDirectEcGpuLevel = null;
+            }
+
+            bool canUseQuietSpinManualZero = _runningFanProfile.SafeQuietIdleBase
                 && _runningFanProfile.UseEcAutoBelowMin
                 && !_fanFollower.EmergencyActive
                 && cal is { PreferManualZeroIdle: true };
+            bool canUseTrueZeroRpm = _runningFanProfile.AllowZeroRpmSilentIdle
+                && _runningFanProfile.UseEcAutoBelowMin
+                && !_fanFollower.EmergencyActive
+                && cal is { ManualZeroStopsFans: true }
+                && telemetry.CpuTemp > 0
+                && telemetry.CpuTemp < 55
+                && (gpuTemp <= 0 || gpuTemp < 48);
+            bool canUseManualZero = canUseQuietSpinManualZero || canUseTrueZeroRpm;
             bool wantManualZero = bothFansEcAuto && canUseManualZero;
             bool wantCpuManualZero = !wantManualZero
                 && canUseManualZero
@@ -1127,10 +1235,14 @@ public partial class MainViewModel
         int effCpuTemp = _fanFollower.LastMedianCpuTemp > 0 ? _fanFollower.LastMedianCpuTemp : telemetry.CpuTemp;
         int effGpuTemp = gpuTemp > 0 && _fanFollower.LastMedianGpuTemp > 0 ? _fanFollower.LastMedianGpuTemp : gpuTemp;
 
-        bool thermallySafe = telemetry.CpuTemp < hardOverrideCpuC
-            && (gpuTemp <= 0 || gpuTemp < hardOverrideGpuC)
-            && effCpuTemp < hardOverrideCpuC - 2
-            && (effGpuTemp <= 0 || effGpuTemp < hardOverrideGpuC - 2);
+        bool recentHighThermalDemand = _lastHighThermalDemandUtc.HasValue
+            && (nowUtc - _lastHighThermalDemandUtc.Value).TotalSeconds < 30.0;
+
+        bool thermallySafe = !recentHighThermalDemand
+            && telemetry.CpuTemp <= Math.Min(hardOverrideCpuC - 3, 84)
+            && (gpuTemp <= 0 || gpuTemp <= Math.Min(hardOverrideGpuC - 2, 68))
+            && effCpuTemp <= Math.Min(hardOverrideCpuC - 5, 81)
+            && (effGpuTemp <= 0 || effGpuTemp <= Math.Min(hardOverrideGpuC - 4, 66));
 
         bool cpuManualLatched = cpuDuty > 0
             && cpuDuty <= 45
@@ -1155,6 +1267,7 @@ public partial class MainViewModel
         bool gpuAutoLatched = gpuDuty == 0
             && mode is 0x04 or 0x05
             && !_quietIdleBaseEngaged
+            && (gpuTemp <= 0 || gpuTemp <= 70)
             && telemetry.GpuRpm >= 5900
             && telemetry.GpuRpm < 9500;
 
@@ -1210,7 +1323,9 @@ public partial class MainViewModel
         int measuredCpuRpm,
         int measuredGpuRpm)
     {
-        if (emergencyActive || !_sentCpuFan.HasValue || !_sentGpuFan.HasValue)
+        bool hasActiveManualTargets = (_sentCpuFan.HasValue && _sentGpuFan.HasValue)
+            || (_directEcOverrideActive && _sentDirectEcCpuLevel.HasValue && _sentDirectEcGpuLevel.HasValue);
+        if (emergencyActive || !hasActiveManualTargets)
         {
             _watchdogCpuDivergeStartUtc = null;
             _watchdogGpuDivergeStartUtc = null;
@@ -1498,13 +1613,20 @@ public partial class MainViewModel
         }
     }
 
-    private void ReleaseCustomFans()
+    internal void ReleaseCustomFans()
     {
         lock (_fanControlGate)
         {
             _ecLatchReliefActive = false;
             _ecLatchReliefCoolSinceUtc = null;
             DisengageQuietIdleBaseIfEngaged(_runningFanProfileMode);
+            if (_directEcOverrideActive)
+            {
+                _hw.RestoreDirectEcFansToAuto();
+                _directEcOverrideActive = false;
+                _sentDirectEcCpuLevel = null;
+                _sentDirectEcGpuLevel = null;
+            }
             if (!_fanOverrideActive) return;
             try
             {
@@ -1524,6 +1646,48 @@ public partial class MainViewModel
         }
     }
 
+    private void ApplyDirectEcLevelsLocked(
+        byte cpuLevel,
+        byte gpuLevel,
+        byte mode,
+        HardwareTelemetry telemetry,
+        FanCalibrationData? cal,
+        DateTime nowUtc)
+    {
+        if (_directEcOverrideActive
+            && _sentDirectEcCpuLevel == cpuLevel
+            && _sentDirectEcGpuLevel == gpuLevel)
+        {
+            LogDiagnosticSample(mode, _runningFanProfile!.ControlMode, telemetry, cal);
+            return;
+        }
+
+        _fanOverrideActive = true;
+        if (_hw.TrySetDirectEcFanLevels(cpuLevel, gpuLevel))
+        {
+            _fanWriteInBackoff = false;
+            _directEcOverrideActive = true;
+            _sentDirectEcCpuLevel = cpuLevel;
+            _sentDirectEcGpuLevel = gpuLevel;
+            _sentCpuFan = null;
+            _sentGpuFan = null;
+            _sentManualZero = false;
+            _sentCpuManualZero = false;
+            _sentGpuManualZero = false;
+            _autoFanModeApplied = _sentMaxFanMode = false;
+        }
+        else
+        {
+            _hw.RestoreDirectEcFansToAuto();
+            _directEcOverrideActive = false;
+            _sentDirectEcCpuLevel = null;
+            _sentDirectEcGpuLevel = null;
+            FanWriteFailed(nowUtc);
+        }
+
+        LogDiagnosticSample(mode, _runningFanProfile!.ControlMode, telemetry, cal);
+    }
+
     public async Task ApplyFanProfileAsync()
     {
         await Task.Run(RestoreFanMode);
@@ -1537,12 +1701,20 @@ public partial class MainViewModel
 
     public async Task<FanCalibrationResult> RunFanCalibrationAsync(
         IProgress<FanCalibrationProgress>? progress = null,
-        System.Threading.CancellationToken cancellationToken = default)
+        System.Threading.CancellationToken cancellationToken = default,
+        IProgress<string>? statusProgress = null)
     {
         lock (_fanControlGate)
         {
             if (_calibratingFans)
                 return new FanCalibrationResult(false, FanCalibrationStatus.Cancelled, null, "Fan calibration is already running.");
+            if (_directEcOverrideActive)
+            {
+                _hw.RestoreDirectEcFansToAuto();
+                _directEcOverrideActive = false;
+                _sentDirectEcCpuLevel = null;
+                _sentDirectEcGpuLevel = null;
+            }
             DisengageQuietIdleBaseIfEngaged(_runningFanProfileMode);
             _calibratingFans = true;
             UpdateFanDemand();
@@ -1554,6 +1726,44 @@ public partial class MainViewModel
 
         try
         {
+            // One-click best-capability verification:
+            // On offline-verified Compal ENE 8051 candidates, run safe Stage 1 (WMI↔MMIO parity) +
+            // Stage 2 (thermal-guarded micro-test + Auto restore). If verified, automatically enable
+            // N-step Direct-EC PWM and save linear calibration so zero extra manual steps are needed.
+            if (_hw.IsDirectEcCandidateHardware)
+            {
+                statusProgress?.Report("Verifying Compal Direct-EC PWM capability...");
+                var ecVerify = await _hw.TryVerifyDirectEcAsync(statusProgress, cancellationToken);
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    DiagnosticMessage = "Fan verification cancelled.";
+                    return new FanCalibrationResult(false, FanCalibrationStatus.Cancelled, null, "Fan verification cancelled.");
+                }
+
+                if (ecVerify is { Passed: true })
+                {
+                    FanCalibrationData? existingCal = ResolveFanCalibration();
+                    var directCal = PreySense.Core.Hardware.CompalDirectEcFanController.CreateLinearCalibration(
+                        existingCal,
+                        zeroRpmCapable: ecVerify.ZeroRpmVerified);
+
+                    await Task.Run(() => ConfigurationService.Instance.Update(cfg =>
+                    {
+                        cfg.Fans.Calibration = directCal;
+                        SetDirectEcFlagAcrossModes(cfg.Fans, enabled: true);
+                    }));
+
+                    DiagnosticMessage = ecVerify.Summary;
+                    return new FanCalibrationResult(true, FanCalibrationStatus.Succeeded, directCal, ecVerify.Summary);
+                }
+
+                if (ecVerify is not null)
+                {
+                    AppLogger.Log($"[DirectEC] Verification fallback to standard WMI calibration: {ecVerify.Summary}");
+                    statusProgress?.Report("Direct-EC not verified on this firmware; continuing with standard WMI calibration...");
+                }
+            }
+
             var service = new FanCalibrationService(
                 _hw,
                 ReadCalibrationTemperatures,
@@ -1567,8 +1777,13 @@ public partial class MainViewModel
             var result = await service.RunAsync(progress, cancellationToken);
             if (result.Success && result.Data != null)
             {
-                await Task.Run(() => PreySense.Core.Configuration.ConfigurationService.Instance.Update(
-                    cfg => cfg.Fans.Calibration = result.Data));
+                bool directEcSupported = _hw.IsDirectEcFanControlSupported;
+                await Task.Run(() => ConfigurationService.Instance.Update(cfg =>
+                {
+                    cfg.Fans.Calibration = result.Data;
+                    if (!directEcSupported)
+                        SetDirectEcFlagAcrossModes(cfg.Fans, enabled: false);
+                }));
                 DiagnosticMessage = "Fan calibration completed and saved.";
             }
             else
@@ -1585,6 +1800,15 @@ public partial class MainViewModel
             }
             await Task.Run(RestoreFanMode);
         }
+    }
+
+    private static void SetDirectEcFlagAcrossModes(FanConfig fans, bool enabled)
+    {
+        fans.Eco.UseDirectEcFanControl = enabled;
+        fans.Quiet.UseDirectEcFanControl = enabled;
+        fans.Balanced.UseDirectEcFanControl = enabled;
+        fans.Performance.UseDirectEcFanControl = enabled;
+        fans.Turbo.UseDirectEcFanControl = enabled;
     }
 
     private (int CpuTempC, int GpuTempC) ReadCalibrationTemperatures()

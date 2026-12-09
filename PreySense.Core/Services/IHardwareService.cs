@@ -57,6 +57,17 @@ namespace PreySense.Core.Services
         bool IsDustDefenderSupported() => false;
         bool IsDustDefenderRunning() => false;
         string BuildEcProbeReport() => "EC Probe unavailable on mock hardware.";
+        bool IsDirectEcFanControlSupported => false;
+        bool IsDirectEcCandidateHardware => IsDirectEcFanControlSupported;
+        PreySense.Core.Hardware.CompalDirectEcProfile? ActiveDirectEcProfile => null;
+        bool TrySetDirectEcFanLevels(byte? cpuLevel, byte? gpuLevel) => false;
+        bool RestoreDirectEcFansToAuto() => true;
+        System.Threading.Tasks.Task<PreySense.Core.Hardware.DirectEcVerificationResult?> TryVerifyDirectEcAsync(
+            IProgress<string>? progress = null,
+            System.Threading.CancellationToken cancellationToken = default) =>
+            System.Threading.Tasks.Task.FromResult<PreySense.Core.Hardware.DirectEcVerificationResult?>(null);
+        System.Threading.Tasks.Task<string> RunDirectEcSafeSelfTestAsync(System.Threading.CancellationToken cancellationToken = default) =>
+            System.Threading.Tasks.Task.FromResult("Direct-EC self-test is not supported on this hardware.");
 
         // Battery Control
         int GetBatteryChargeLimit();

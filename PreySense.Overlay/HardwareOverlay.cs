@@ -592,7 +592,7 @@ namespace PreySense.Overlay
         {
             if (string.IsNullOrEmpty(text)) return 0f;
 
-            string[] units = { "GHz", "MHz", "mV", "GB", "W", "%", "v", "Â°C", "Â°" };
+            string[] units = { "GHz", "MHz", "mV", "GB", "W", "%", "v", "°C", "°" };
             string matchedUnit = "";
             string trimmed = text.Trim();
             foreach (var u in units)

@@ -60,6 +60,12 @@ public partial class MainViewModel
 
     internal async Task RefreshProchotLockStateAsync()
     {
+        if (CpuVendorHelper.IsAmd)
+        {
+            if (!_disposed) UpdateProchotLockState(null);
+            return;
+        }
+
         var snapshot = await Task.Run(() =>
         {
             var backend = CpuDriverRuntime.Backend;

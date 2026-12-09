@@ -292,28 +292,65 @@ namespace PreySense.Core.Services
                     allSucceeded = false;
             }
 
-            var tasksToDelete = new List<string>();
             foreach (dynamic task in folder.GetTasks(1))
             {
-                if (IsAcerScheduledTask(task))
-                    tasksToDelete.Add((string)task.Name);
-            }
-
-            foreach (string taskName in tasksToDelete)
-            {
+                if (!IsAcerScheduledTask(task))
+                    continue;
+                string taskName = (string)task.Name;
                 try
                 {
-                    folder.DeleteTask(taskName, 0);
-                    AppLogger.Log($"AcerServiceDebloater: Removed scheduled task {taskName}");
+                    if ((bool)task.Enabled)
+                    {
+                        task.Enabled = false;
+                        AppLogger.Log($"AcerServiceDebloater: Disabled scheduled task {taskName}");
+                    }
                 }
                 catch (Exception ex)
                 {
                     allSucceeded = false;
-                    AppLogger.Log($"AcerServiceDebloater: Failed to remove scheduled task {taskName}: {ex.Message}");
+                    AppLogger.Log($"AcerServiceDebloater: Failed to disable scheduled task {taskName}: {ex.Message}");
                 }
             }
 
             return allSucceeded;
+        }
+
+        private static void EnableAcerScheduledTasks()
+        {
+            try
+            {
+                Type? schedulerType = Type.GetTypeFromProgID("Schedule.Service");
+                if (schedulerType == null) return;
+                dynamic? scheduler = Activator.CreateInstance(schedulerType);
+                if (scheduler == null) return;
+                scheduler.Connect();
+                EnableAcerScheduledTasksInFolder(scheduler.GetFolder("\\"));
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Log($"AcerServiceDebloater: Failed to re-enable scheduled tasks: {ex.Message}");
+            }
+        }
+
+        private static void EnableAcerScheduledTasksInFolder(dynamic folder)
+        {
+            foreach (dynamic subFolder in folder.GetFolders(0))
+                EnableAcerScheduledTasksInFolder(subFolder);
+
+            foreach (dynamic task in folder.GetTasks(1))
+            {
+                if (!IsAcerScheduledTask(task))
+                    continue;
+                try
+                {
+                    if (!(bool)task.Enabled)
+                    {
+                        task.Enabled = true;
+                        AppLogger.Log($"AcerServiceDebloater: Re-enabled scheduled task {(string)task.Name}");
+                    }
+                }
+                catch { }
+            }
         }
 
         private static bool IsAcerScheduledTask(dynamic task)
@@ -332,8 +369,7 @@ namespace PreySense.Core.Services
             return identity.Contains("Acer", StringComparison.OrdinalIgnoreCase)
                 || identity.Contains("Predator", StringComparison.OrdinalIgnoreCase)
                 || identity.Contains("CareCenter", StringComparison.OrdinalIgnoreCase)
-                || identity.Contains("QuickAccess", StringComparison.OrdinalIgnoreCase)
-                || identity.Contains("DeviceInfo", StringComparison.OrdinalIgnoreCase);
+                || identity.Contains("QuickAccess", StringComparison.OrdinalIgnoreCase);
         }
 
         public static bool EnableAndStartAll()
@@ -367,6 +403,7 @@ namespace PreySense.Core.Services
                 }
             }
 
+            EnableAcerScheduledTasks();
             SaveState(isDebloated: false);
             return allSucceeded;
         }

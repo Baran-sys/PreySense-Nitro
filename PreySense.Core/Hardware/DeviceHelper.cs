@@ -13,7 +13,7 @@ namespace PreySense.Helpers
         private static string? _cachedPowerStateHwId;
         private static int? _cachedPowerState;
         private static long _cachedPowerStateTicks;
-        private static readonly long PowerStateCacheTicks = Stopwatch.Frequency; // ~1s
+        private static readonly long PowerStateCacheTicks = Stopwatch.Frequency * 3; // ~3s to avoid SetupDi storms on 1Hz timers
 
         private const uint DIF_PROPERTYCHANGE = 0x00000012;
         private const uint DICS_ENABLE = 0x00000001;

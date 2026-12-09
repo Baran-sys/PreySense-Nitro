@@ -298,6 +298,20 @@ namespace PreySense.Frontend.ViewModels
                 return;
             }
 
+            if (e.Mode == PowerModes.Suspend)
+            {
+                try
+                {
+                    ReleaseCustomFans();
+                    _hw.RestoreDirectEcFansToAuto();
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Log($"OnSystemPowerModeChanged Suspend fan restore: {ex.Message}");
+                }
+                return;
+            }
+
             if (e.Mode != PowerModes.Resume)
                 return;
 
@@ -376,6 +390,9 @@ namespace PreySense.Frontend.ViewModels
         private void OnSessionEnding(object sender, SessionEndingEventArgs e)
         {
             PersistSessionSettings();
+            try { ReleaseCustomFans(); } catch { }
+            try { _hw.RestoreDirectEcFansToAuto(); } catch { }
+            try { SmartBoost?.Reset(); } catch { }
         }
     }
 }

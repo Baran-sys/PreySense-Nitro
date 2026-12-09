@@ -417,6 +417,14 @@ public sealed class Win32PreySenseDriverDeviceOperations : IPreySenseDriverDevic
                     errorDetail = FormatWin32ErrorMessage($"ControlService('{serviceName}', STOP)", err);
                     return false;
                 }
+
+                // Wait briefly for SERVICE_STOPPED so subsequent restart/delete operations do not race.
+                for (int i = 0; i < 30 && status.dwCurrentState != SERVICE_STOPPED; i++)
+                {
+                    Thread.Sleep(50);
+                    if (!QueryServiceStatus(hSvc, ref status))
+                        break;
+                }
                 return true;
             }
             finally
@@ -816,7 +824,12 @@ public sealed class PreySenseDriverBackend : ICpuDriverBackend, IPhysicalMemoryB
         lock (_lock)
         {
             address = 0;
-            if (_disposed || !IsInitialized) return false;
+            if (_disposed) return false;
+            if (!IsInitialized)
+            {
+                try { EnsureHandle(); }
+                catch { return false; }
+            }
             bool ReadConfig(byte offset, out uint value) => TryReadHostBridgeConfig(offset, out value);
             // Intel Core host bridges share MCHBAR at config 0x48/0x4C; no hardcoded physical base.
             if (!ReadConfig(0, out uint id))
@@ -838,7 +851,12 @@ public sealed class PreySenseDriverBackend : ICpuDriverBackend, IPhysicalMemoryB
         lock (_lock)
         {
             value = 0;
-            if (_disposed || !IsInitialized || offset is not (0 or 0x48 or 0x4C)) return false;
+            if (_disposed || offset is not (0 or 0x48 or 0x4C)) return false;
+            if (!IsInitialized)
+            {
+                try { EnsureHandle(); }
+                catch { return false; }
+            }
             // HalGetBusDataByOffset: low byte = bus, bits 8/16 = device/function, high dword = offset.
             ulong packed = (ulong)offset << 32;
             Span<byte> input = stackalloc byte[8];
@@ -926,10 +944,12 @@ public sealed class PreySenseDriverBackend : ICpuDriverBackend, IPhysicalMemoryB
         if ((configId & 0xFFFF) != 0x8086) return false;
         ushort device = (ushort)(configId >> 16);
         byte family = (byte)(device >> 8);
-        // Skylake (0x19), Kaby/Coffee/Whiskey Lake (0x3E, 0x59), Alder Lake (0x46), Rocket Lake (0x4C),
-        // Lunar Lake (0x64), Meteor/Arrow Lake (0x7D), Ice Lake (0x8A), Tiger Lake (0x9A),
-        // Comet Lake (0x9B), Raptor Lake / Refresh (0xA7).
-        return family is 0x19 or 0x3E or 0x46 or 0x4C or 0x59 or 0x64 or 0x7D or 0x8A or 0x9A or 0x9B or 0xA7;
+        // Haswell (0x0C), Broadwell (0x16), Skylake (0x19), Kaby/Coffee/Whiskey Lake (0x3E, 0x59),
+        // Alder Lake / N (0x46, 0x4E, 0xBE), Rocket Lake (0x4C), Lunar Lake (0x64),
+        // Meteor/Arrow Lake (0x7D, 0xAD, 0xC6), Ice Lake (0x8A), Tiger Lake (0x9A),
+        // Comet Lake (0x9B), Raptor Lake / Refresh (0xA7), Panther Lake (0xB0).
+        return family is 0x0C or 0x16 or 0x19 or 0x3E or 0x45 or 0x46 or 0x4C or 0x4E or 0x59
+            or 0x64 or 0x7D or 0x8A or 0x9A or 0x9B or 0xA7 or 0xAD or 0xB0 or 0xBE or 0xC6;
     }
     /// <summary>
     /// Checks whether an MSR register address falls within a restricted kernel range.

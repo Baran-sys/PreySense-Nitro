@@ -1448,4 +1448,44 @@ public class FanCurveFollowerTests
         Assert.IsLessThanOrEqualTo(1, maxSteadyDelta,
             $"Steady-state fan duty hunted by {maxSteadyDelta}%/tick.");
     }
+
+    [TestMethod]
+    public void AcousticFanBalancing_BalancesImbalancedFansWithBeatOffset()
+    {
+        var (cpu, gpu) = FanCurveFollower.ApplyAcousticFanBalancing(
+            rawCpuRpm: 4000, rawGpuRpm: 2000,
+            cpuTemp: 75, gpuTemp: 55,
+            minCpuRpm: 1800, maxCpuRpm: 6000,
+            minGpuRpm: 1800, maxGpuRpm: 6000);
+
+        Assert.AreEqual(3120, Math.Round(gpu), "Cooler GPU fan should rise to 78% of CPU fan RPM.");
+        Assert.AreEqual(3664, Math.Round(cpu), "Hotter CPU fan should trim gently by 30% of boost gain (capped at 350 RPM).");
+        Assert.IsGreaterThanOrEqualTo(200.0, Math.Abs(cpu - gpu), "Fans must maintain >= 200 RPM offset to prevent acoustic beating.");
+    }
+
+    [TestMethod]
+    public void AcousticFanBalancing_ThermalSafetyLock_NeverTrimsHotDie()
+    {
+        var (cpu, gpu) = FanCurveFollower.ApplyAcousticFanBalancing(
+            rawCpuRpm: 4000, rawGpuRpm: 2000,
+            cpuTemp: 90, gpuTemp: 55,
+            minCpuRpm: 1800, maxCpuRpm: 6000,
+            minGpuRpm: 1800, maxGpuRpm: 6000);
+
+        Assert.AreEqual(4000, Math.Round(cpu), "CPU fan must NOT be trimmed when CPU temp >= 88°C.");
+        Assert.AreEqual(3120, Math.Round(gpu), "Cooler GPU fan should still cross-cool shared heatpipes.");
+    }
+
+    [TestMethod]
+    public void AcousticFanBalancing_PreservesSilentIdleOnLightLoad()
+    {
+        var (cpu, gpu) = FanCurveFollower.ApplyAcousticFanBalancing(
+            rawCpuRpm: 2600, rawGpuRpm: 0,
+            cpuTemp: 62, gpuTemp: 40,
+            minCpuRpm: 1800, maxCpuRpm: 6000,
+            minGpuRpm: 1800, maxGpuRpm: 6000);
+
+        Assert.AreEqual(2600, Math.Round(cpu));
+        Assert.AreEqual(0, Math.Round(gpu), "Idle GPU fan should stay at 0 RPM when CPU is below 3200 RPM.");
+    }
 }

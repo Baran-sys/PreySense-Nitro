@@ -73,6 +73,7 @@ namespace PreySense.Frontend
             }
 
             IHardwareService hw;
+            string? hardwareFallbackWarning = null;
             if (hardwareOverride is not null)
             {
                 hw = hardwareOverride;
@@ -85,12 +86,15 @@ namespace PreySense.Frontend
                 }
                 catch (Exception ex)
                 {
-                    System.IO.File.WriteAllText("hw_init.log", ex.ToString());
+                    AppLogger.Error($"Hardware initialization failed; falling back to simulated mode: {ex}");
+                    hardwareFallbackWarning = "Hardware initialization failed. Running in simulated mode — fan and power controls are inactive.";
                     hw = new MockHardwareService();
                 }
             }
 
             var vm = new MainViewModel(hw);
+            if (hardwareFallbackWarning is not null)
+                vm.DiagnosticMessage = hardwareFallbackWarning;
             if (!isTestHost)
                 vm.TrayIconVisibilityHandler = visible => _trayIconManager?.SetVisible(visible);
             DataContext = vm;

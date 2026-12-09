@@ -112,6 +112,7 @@
                 </StackPanel>
               </Button>
               <Button AutomationProperties.AutomationId="BtnModeTurbo" CommandParameter="5" Command="{Binding SetModeCommand}"
+                      IsEnabled="{Binding IsTurboSupported}"
                       ToolTip="Maximum power delivery and aggressive cooling for peak gaming and rendering performance.">
                 <FrameworkElement.Style>
                   <Style BasedOn="{StaticResource OriginalRButtonTileStyle}" TargetType="{x:Type Button}">

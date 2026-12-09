@@ -16,6 +16,25 @@ namespace PreySense.Frontend
         private static Thread? _showAppThread;
         private static volatile bool _exiting;
         private static bool _ownsSingleInstanceMutex;
+        private static volatile bool _startupCompleted;
+
+        private void EmergencyRestoreHardwareState()
+        {
+            if (!_ownsSingleInstanceMutex) return;
+            try
+            {
+                if (MainWindow?.DataContext is ViewModels.MainViewModel vm)
+                {
+                    try { vm.ReleaseCustomFans(); } catch { }
+                    try { vm.SmartBoost?.Reset(); } catch { }
+                }
+            }
+            catch { }
+            try { PreySense.Gpu.NvidiaGpuControl.Shared.ResetClocks(); } catch { }
+            try { PreySense.Gpu.NvidiaGpuControl.Shared.ResetGpuClockCeiling(); } catch { }
+            try { PreySense.Gpu.NvmlHelper.Shutdown(); } catch { }
+            try { PreySense.Core.Hardware.CpuDriverRuntime.Dispose(); } catch { }
+        }
 
         public App()
         {
@@ -23,15 +42,31 @@ namespace PreySense.Frontend
             DispatcherUnhandledException += (_, args) =>
             {
                 args.Handled = true;
-                ShowStartupFailure(args.Exception);
-                Shutdown(1);
+                if (!_startupCompleted)
+                {
+                    EmergencyRestoreHardwareState();
+                    ShowStartupFailure(args.Exception);
+                    Shutdown(1);
+                }
+                else
+                {
+                    AppLogger.Error($"Unhandled UI exception (recovered): {args.Exception}");
+                }
+            };
+            TaskScheduler.UnobservedTaskException += (_, args) =>
+            {
+                AppLogger.Error($"Unobserved task exception: {args.Exception}");
+                args.SetObserved();
             };
             AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+            {
+                EmergencyRestoreHardwareState();
                 Services.StartupDiagnostics.CreateReport(args.ExceptionObject as Exception
                     ?? new Exception(args.ExceptionObject?.ToString() ?? "Unknown application failure."));
+            };
             AppDomain.CurrentDomain.ProcessExit += (_, _) =>
             {
-                try { PreySense.Gpu.NvidiaGpuControl.Shared.ResetClocks(); } catch { }
+                EmergencyRestoreHardwareState();
             };
         }
 
@@ -166,21 +201,46 @@ namespace PreySense.Frontend
             else
             {
                 mainWindow.ShowAndRestore();
+                // Prompt user to install signed PawnIO driver on first launch if missing.
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await Task.Delay(800);
+                        await Services.PawnIoSetupService.CheckAndPromptAsync(mainWindow);
+                    }
+                    catch { }
+                });
             }
+
+            _startupCompleted = true;
         }
 
         protected override void OnExit(ExitEventArgs e)
         {
             _exiting = true;
+            if (!_ownsSingleInstanceMutex)
+            {
+                // Secondary instance exiting after signaling primary: do NOT touch hardware state.
+                _singleInstanceMutex?.Dispose();
+                base.OnExit(e);
+                return;
+            }
+
             try { _showAppEvent?.Set(); } catch (ObjectDisposedException) { }
             try
             {
                 if (MainWindow?.DataContext is ViewModels.MainViewModel vm)
+                {
                     vm.PersistSessionSettings();
+                    vm.ReleaseCustomFans();
+                    vm.SmartBoost?.Reset();
+                }
                 Views.ModeToastWindow.Shutdown();
                 PreySense.Gpu.NvidiaGpuControl.Shared.ResetClocks();
                 PreySense.Gpu.NvidiaGpuControl.Shared.ResetGpuClockCeiling();
                 PreySense.Gpu.NvmlHelper.Shutdown();
+                PreySense.Core.Hardware.CpuDriverRuntime.Dispose();
             }
             catch (Exception ex) { AppLogger.Error($"Application exit cleanup failed: {ex}"); }
             finally

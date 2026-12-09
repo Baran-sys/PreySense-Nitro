@@ -70,6 +70,7 @@ namespace PreySense.Core.Services
             public int EcoAutoGpuRpm { get; set; }
             public int ManualZeroCpuRpm { get; set; }
             public int ManualZeroGpuRpm { get; set; }
+            public bool ManualZeroProbed { get; set; }
             public int BestAutoSum { get; set; } = int.MaxValue;
         }
 
@@ -224,6 +225,12 @@ namespace PreySense.Core.Services
                     && idleProbe.ManualZeroGpuRpm >= 1000
                     && (idleProbe.ManualZeroCpuRpm + idleProbe.ManualZeroGpuRpm) < bestAutoSum - 150;
 
+                bool manualZeroStopsFans = idleProbe.ManualZeroProbed
+                    && bestAutoSum < int.MaxValue
+                    && bestAutoSum > 0
+                    && idleProbe.ManualZeroCpuRpm == 0
+                    && idleProbe.ManualZeroGpuRpm == 0;
+
                 var data = new FanCalibrationData
                 {
                     Cpu = BuildSingleFanCalibration(cpuSweepSteps, cpuDescendingSteps),
@@ -238,7 +245,8 @@ namespace PreySense.Core.Services
                     EcoAutoGpuRpm = idleProbe.EcoAutoGpuRpm,
                     ManualZeroCpuRpm = idleProbe.ManualZeroCpuRpm,
                     ManualZeroGpuRpm = idleProbe.ManualZeroGpuRpm,
-                    PreferManualZeroIdle = preferManualZeroIdle
+                    PreferManualZeroIdle = preferManualZeroIdle,
+                    ManualZeroStopsFans = manualZeroStopsFans
                 };
 
                 return new FanCalibrationResult(
@@ -372,6 +380,8 @@ namespace PreySense.Core.Services
                         outcome.ManualZeroCpuRpm = sample.CpuMean;
                     if (sample.GpuMean >= 0)
                         outcome.ManualZeroGpuRpm = sample.GpuMean;
+                    if (sample.CpuMean >= 0 && sample.GpuMean >= 0)
+                        outcome.ManualZeroProbed = true;
 
                     progress?.Report(new FanCalibrationProgress(
                         StepIndex: stepNumber,

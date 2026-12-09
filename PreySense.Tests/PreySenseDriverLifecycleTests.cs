@@ -149,13 +149,17 @@ public class PreySenseDriverLifecycleTests
         string tempDir = Path.Combine(Path.GetTempPath(), "PreySenseTestDriver_" + Guid.NewGuid().ToString("N"));
         try
         {
-            var extractor = new PreySenseDriverExtractor(tempDir, "PreySenseDriver.sys");
+            var extractor = new PreySenseDriverExtractor(
+                tempDir,
+                "IntelMSR.bin",
+                typeof(PreySenseDriverExtractor).Assembly,
+                "PreySense.Core.Resources.PawnIO.IntelMSR.bin");
             bool extracted = extractor.EnsureDriverExtracted(out string? path, out string? err);
 
             Assert.IsTrue(extracted, $"Failed extraction: {err}");
             Assert.IsNotNull(path);
             Assert.IsTrue(File.Exists(path));
-            Assert.IsGreaterThan(10000, new FileInfo(path).Length, "Driver file should not be empty");
+            Assert.IsGreaterThan(1000, new FileInfo(path).Length, "Embedded module file should not be empty");
 
             bool secondCall = extractor.EnsureDriverExtracted(out string? secondPath, out string? secondErr);
             Assert.IsTrue(secondCall);

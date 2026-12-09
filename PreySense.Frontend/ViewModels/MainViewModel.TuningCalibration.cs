@@ -156,8 +156,18 @@ public partial class MainViewModel
         int? gpuBaselineWatts = GpuBasePowerWatts;
         if (!gpuBaselineWatts.HasValue)
         {
-            int? detectedGpu = PreySense.Gpu.NvmlHelper.GetGpuDefaultPowerLimitWatts();
-            if (detectedGpu.HasValue) gpuBaselineWatts = GpuPowerBaseline.SaveOnce(detectedGpu.Value);
+            if (PreySense.Helpers.DeviceHelper.GetDisplayDevicePowerState("VEN_10DE") == 1)
+            {
+                try
+                {
+                    int? detectedGpu = PreySense.Gpu.NvmlHelper.GetGpuDefaultPowerLimitWatts();
+                    if (detectedGpu.HasValue) gpuBaselineWatts = GpuPowerBaseline.SaveOnce(detectedGpu.Value);
+                }
+                finally
+                {
+                    PreySense.Gpu.NvmlHelper.Shutdown();
+                }
+            }
             gpuBaselineWatts ??= 80;
         }
         return gpuBaselineWatts.Value;

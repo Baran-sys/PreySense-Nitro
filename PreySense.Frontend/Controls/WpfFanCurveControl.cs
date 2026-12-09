@@ -24,6 +24,14 @@ public sealed class WpfFanCurveControl : FrameworkElement
         nameof(GridBrush), typeof(Brush), typeof(WpfFanCurveControl), new FrameworkPropertyMetadata(Brushes.Gray, FrameworkPropertyMetadataOptions.AffectsRender));
     public static readonly DependencyProperty SurfaceProperty = DependencyProperty.Register(
         nameof(Surface), typeof(Brush), typeof(WpfFanCurveControl), new FrameworkPropertyMetadata(Brushes.Transparent, FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty ReferenceValuesProperty = DependencyProperty.Register(
+        nameof(ReferenceValues), typeof(int[]), typeof(WpfFanCurveControl), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty ReferenceTemperaturesProperty = DependencyProperty.Register(
+        nameof(ReferenceTemperatures), typeof(int[]), typeof(WpfFanCurveControl), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty ReferenceLeadInDutyProperty = DependencyProperty.Register(
+        nameof(ReferenceLeadInDuty), typeof(int?), typeof(WpfFanCurveControl), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty ReferenceBrushProperty = DependencyProperty.Register(
+        nameof(ReferenceBrush), typeof(Brush), typeof(WpfFanCurveControl), new FrameworkPropertyMetadata(Brushes.Gray, FrameworkPropertyMetadataOptions.AffectsRender));
 
     public int[] Values { get => (int[]?)GetValue(ValuesProperty) ?? Array.Empty<int>(); set => SetValue(ValuesProperty, value); }
     public int[] Temperatures { get => (int[]?)GetValue(TemperaturesProperty) ?? Array.Empty<int>(); set => SetValue(TemperaturesProperty, value); }
@@ -33,6 +41,13 @@ public sealed class WpfFanCurveControl : FrameworkElement
     public Brush TextBrush { get => (Brush)GetValue(TextBrushProperty); set => SetValue(TextBrushProperty, value); }
     public Brush GridBrush { get => (Brush)GetValue(GridBrushProperty); set => SetValue(GridBrushProperty, value); }
     public Brush Surface { get => (Brush)GetValue(SurfaceProperty); set => SetValue(SurfaceProperty, value); }
+    /// <summary>Optional dashed factory/EC reference duty values drawn behind the user's editable curve.</summary>
+    public int[] ReferenceValues { get => (int[]?)GetValue(ReferenceValuesProperty) ?? Array.Empty<int>(); set => SetValue(ReferenceValuesProperty, value); }
+    /// <summary>Optional dashed factory/EC reference temperatures (°C) paired with <see cref="ReferenceValues"/>.</summary>
+    public int[] ReferenceTemperatures { get => (int[]?)GetValue(ReferenceTemperaturesProperty) ?? Array.Empty<int>(); set => SetValue(ReferenceTemperaturesProperty, value); }
+    /// <summary>Optional left-edge duty for the dashed factory/EC reference baseline.</summary>
+    public int? ReferenceLeadInDuty { get => (int?)GetValue(ReferenceLeadInDutyProperty); set => SetValue(ReferenceLeadInDutyProperty, value); }
+    public Brush ReferenceBrush { get => (Brush)GetValue(ReferenceBrushProperty); set => SetValue(ReferenceBrushProperty, value); }
 
     private int _selectedIndex = -1;
     public int SelectedIndex
@@ -64,6 +79,7 @@ public sealed class WpfFanCurveControl : FrameworkElement
         SetResourceReference(TextBrushProperty, "TextSecondaryBrush");
         SetResourceReference(GridBrushProperty, "BorderSecondBrush");
         SetResourceReference(SurfaceProperty, "CardBgBrush");
+        SetResourceReference(ReferenceBrushProperty, "TextSecondaryBrush");
     }
 
     public const int MinCelsius = 30;
@@ -105,6 +121,33 @@ public sealed class WpfFanCurveControl : FrameworkElement
             Label(dc, Temperatures[i] + "°", x - 10, plot.Bottom + 7);
         }
         if (PointCount == 0) return;
+
+        // Draw subtle dashed factory/EC reference baseline behind the editable curve.
+        int refCount = Math.Min(ReferenceValues.Length, ReferenceTemperatures.Length);
+        if (refCount > 0)
+        {
+            var refBrush = ReferenceBrush.CloneCurrentValue();
+            refBrush.Opacity = 0.48;
+            refBrush.Freeze();
+            var refPen = new Pen(refBrush, 1.5)
+            {
+                DashStyle = DashStyles.Dash,
+                LineJoin = PenLineJoin.Round,
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Round
+            };
+            refPen.Freeze();
+
+            int refLeadDuty = ReferenceLeadInDuty ?? ReferenceValues[0];
+            double refLeadY = plot.Bottom - plot.Height * Math.Clamp(refLeadDuty, 0, 100) / 100.0;
+            var refPts = new Point[refCount];
+            for (int i = 0; i < refCount; i++)
+                refPts[i] = new Point(CelsiusToX(ReferenceTemperatures[i]), plot.Bottom - plot.Height * Math.Clamp(ReferenceValues[i], 0, 100) / 100.0);
+
+            var refGeom = BuildStepReferenceGeometry(plot, refLeadY, refPts);
+            dc.DrawGeometry(null, refPen, refGeom);
+        }
+
         var line = new Pen(Accent, 2)
         {
             LineJoin = PenLineJoin.Round,
@@ -167,6 +210,37 @@ public sealed class WpfFanCurveControl : FrameworkElement
 
         if (last.X < plot.Right)
             ctx.LineTo(new(plot.Right, last.Y), isStroked: true, isSmoothJoin: true);
+
+        geom.Freeze();
+        return geom;
+    }
+
+    private static StreamGeometry BuildStepReferenceGeometry(Rect plot, double leadY, Point[] pts)
+    {
+        var geom = new StreamGeometry();
+        using var ctx = geom.Open();
+        Point first = pts[0];
+        Point last = pts[^1];
+
+        if (first.X > plot.Left + 0.5)
+        {
+            ctx.BeginFigure(new Point(plot.Left, leadY), isFilled: false, isClosed: false);
+            ctx.LineTo(new Point(first.X, leadY), isStroked: true, isSmoothJoin: false);
+            ctx.LineTo(first, isStroked: true, isSmoothJoin: false);
+        }
+        else
+        {
+            ctx.BeginFigure(first, isFilled: false, isClosed: false);
+        }
+
+        for (int i = 1; i < pts.Length; i++)
+        {
+            ctx.LineTo(new Point(pts[i].X, pts[i - 1].Y), isStroked: true, isSmoothJoin: false);
+            ctx.LineTo(pts[i], isStroked: true, isSmoothJoin: false);
+        }
+
+        if (last.X < plot.Right)
+            ctx.LineTo(new Point(plot.Right, last.Y), isStroked: true, isSmoothJoin: false);
 
         geom.Freeze();
         return geom;

@@ -283,17 +283,17 @@ public class EcAutoBridgeAndUnlatchTests
         SetField(vm, "_runningFanProfile", profile);
         SetField(vm, "_runningFanProfileMode", (byte)0x04);
 
-        // Enter active Custom at 78C -> target 4500 RPM (1% duty), but EC is latched at 6122 RPM!
+        // Enter active Custom at 78C CPU / 52C idle GPU -> target 4500 RPM (1% duty), but EC is latched at 6122 RPM!
         for (int s = 0; s < 5; s++)
         {
-            InvokeProcess(vm, MakeTelemetry(78, 60, 6122, 3100));
+            InvokeProcess(vm, MakeTelemetry(78, 52, 6122, 3100));
             tickMs += 1000;
             utc = utc.AddSeconds(1);
         }
         Assert.DoesNotContain("mode:0", hw.Calls, "Should wait full 5s before pulsing Auto reset.");
 
         // At 5s elapsed -> engages Balanced EC base (0x01), pulses mode:0, invalidates targets, and rewrites speed:1/0.
-        InvokeProcess(vm, MakeTelemetry(78, 60, 6122, 3100));
+        InvokeProcess(vm, MakeTelemetry(78, 52, 6122, 3100));
         int modeIdx = hw.Calls.LastIndexOf("mode:0");
         Assert.IsGreaterThanOrEqualTo(0, modeIdx, "Expected mode:0 pulse to unlatch EC over-speed.");
         Assert.Contains("quietIdle:true/4/1", hw.Calls, "Expected Balanced EC base (0x01) to clear Performance thermal floor.");
@@ -306,7 +306,7 @@ public class EcAutoBridgeAndUnlatchTests
         {
             tickMs += 1000;
             utc = utc.AddSeconds(1);
-            InvokeProcess(vm, MakeTelemetry(78, 60, 6122, 3100));
+            InvokeProcess(vm, MakeTelemetry(78, 52, 6122, 3100));
         }
         Assert.DoesNotContain("mode:0", hw.Calls);
     }
@@ -462,32 +462,32 @@ public class EcAutoBridgeAndUnlatchTests
         SetField(vm, "_runningFanProfile", profile);
         SetField(vm, "_runningFanProfileMode", (byte)0x04);
 
-        // Ramp into Custom at 80C CPU / 67C GPU (GPU in Auto/0%, CPU moderate duty ~11% -> target ~4900 RPM).
+        // Ramp into Custom at 80C CPU / 52C idle GPU (GPU in Auto/0%, CPU moderate duty ~11% -> target ~4900 RPM).
         // EC is latched at 6250 CPU / 6666 GPU, with a 1s 83C CPU spike mid-window.
         int[] cpuTemps = [80, 79, 83, 78, 77, 78];
         for (int s = 0; s < cpuTemps.Length; s++)
         {
-            InvokeProcess(vm, MakeTelemetry(cpuTemps[s], 67, 6250, 6666));
+            InvokeProcess(vm, MakeTelemetry(cpuTemps[s], 52, 6250, 6666));
             tickMs += 1000;
             utc = utc.AddSeconds(1);
         }
 
-        Assert.Contains("quietIdle:true/4/1", hw.Calls, "Moderate duty + GPU MixedAuto 6666 RPM latch with 1s spike must engage Balanced EC base.");
+        Assert.Contains("quietIdle:true/4/1", hw.Calls, "Moderate duty + idle GPU MixedAuto 6666 RPM latch with 1s spike must engage Balanced EC base.");
         Assert.Contains("mode:0", hw.Calls);
 
-        // Subsequent ticks at 78C CPU / 67C GPU (still in Custom) must keep 0x01 engaged without disengaging back to 0x04.
+        // Subsequent ticks at 78C CPU / 52C idle GPU (still in Custom) must keep 0x01 engaged without disengaging back to 0x04.
         hw.Calls.Clear();
         for (int s = 0; s < 4; s++)
         {
-            InvokeProcess(vm, MakeTelemetry(78, 67, 4800, 3400));
+            InvokeProcess(vm, MakeTelemetry(78, 52, 4800, 3400));
             tickMs += 1000;
             utc = utc.AddSeconds(1);
         }
-        Assert.DoesNotContain("quietIdle:false/4", hw.Calls, "Must hold Balanced EC base while still in active mid-load Custom cooling.");
+        Assert.DoesNotContain("quietIdle:false/4", hw.Calls, "Must hold Balanced EC base while still in active mid-load Custom cooling with idle GPU.");
 
-        // Real HardOverride (87C) immediately restores native Performance (0x04).
-        InvokeProcess(vm, MakeTelemetry(87, 67, 4800, 3400));
-        Assert.Contains("quietIdle:false/4", hw.Calls, "HardOverride >= 87C must immediately restore native Performance mode.");
+        // Active 3D gaming (GPU >= 60C) immediately restores native Performance (0x04) so Acer EC does not cap CPU to 35W.
+        InvokeProcess(vm, MakeTelemetry(78, 62, 4800, 3400));
+        Assert.Contains("quietIdle:false/4", hw.Calls, "Active gaming GPU >= 60C must immediately restore native Performance mode.");
     }
 
     [TestMethod]
@@ -515,27 +515,63 @@ public class EcAutoBridgeAndUnlatchTests
         SetField(vm, "_runningFanProfile", profile);
         SetField(vm, "_runningFanProfileMode", (byte)0x04);
 
-        // Enter Stage 2 NativeBridge (0x04) at 74C CPU / 68C GPU (both below knee, margin <= 7C),
+        // Enter Stage 2 NativeBridge (0x04) at 74C CPU / 52C idle GPU (CPU below knee, margin <= 7C),
         // while EC Auto is latched at 6122 / 6666 RPM for 5+ seconds.
         for (int s = 0; s < 6; s++)
         {
-            InvokeProcess(vm, MakeTelemetry(74, 68, 6122, 6666));
+            InvokeProcess(vm, MakeTelemetry(74, 52, 6122, 6666));
             tickMs += 1000;
             utc = utc.AddSeconds(1);
         }
 
-        Assert.Contains("quietIdle:true/4/1", hw.Calls, "EC Auto latch in Stage 2 NativeBridge must engage Balanced EC base (0x01).");
+        Assert.Contains("quietIdle:true/4/1", hw.Calls, "EC Auto latch in Stage 2 NativeBridge must engage Balanced EC base (0x01) when GPU is idle.");
         Assert.Contains("mode:0", hw.Calls);
 
-        // Subsequent ticks at 74C / 68C must remain capped at BalancedBridge (0x01) and NOT re-enter 0x04.
+        // Subsequent ticks at 74C / 52C must remain capped at BalancedBridge (0x01) and NOT re-enter 0x04.
         hw.Calls.Clear();
         for (int s = 0; s < 4; s++)
         {
-            InvokeProcess(vm, MakeTelemetry(74, 68, 3296, 3658));
+            InvokeProcess(vm, MakeTelemetry(74, 52, 3296, 3658));
             tickMs += 1000;
             utc = utc.AddSeconds(1);
         }
         Assert.DoesNotContain("quietIdle:false/4", hw.Calls, "EcAutoBridge must remain capped at BalancedBridge while latch relief is active.");
+    }
+
+    [TestMethod]
+    public void OverSpeedLatchRelief_ActiveGamingGpu_NeverEngagesBalancedEcBase()
+    {
+        var cal = CreateAn51558Calibration();
+        var hw = new FakeBridgeHardware { CurrentPowerMode = 0x04 };
+        long tickMs = 1000;
+        DateTime utc = new(2026, 12, 3, 12, 0, 0, DateTimeKind.Utc);
+        var vm = CreateVm(hw, cal, () => tickMs, () => utc);
+
+        var profile = new FanCurveProfile
+        {
+            ControlMode = FanControlMode.Custom,
+            RampUpSeconds = 4,
+            RampDownSeconds = 7,
+            CooldownDwellSeconds = 3,
+            HysteresisCelsius = 4,
+            MinRpmFloor = 4500,
+            UseEcAutoBelowMin = true,
+            SafeQuietIdleBase = true,
+            CpuPoints = [new(75, 0), new(78, 4500), new(82, 5150), new(86, 5900), new(90, 6700), new(94, 7500)],
+            GpuPoints = [new(72, 0), new(75, 4950), new(79, 5600), new(83, 6400), new(86, 7300)]
+        };
+        SetField(vm, "_runningFanProfile", profile);
+        SetField(vm, "_runningFanProfileMode", (byte)0x04);
+
+        // Active gaming: 78C CPU / 67C GPU (even with EC latched at 6250 / 6666 RPM for 8s).
+        for (int s = 0; s < 8; s++)
+        {
+            InvokeProcess(vm, MakeTelemetry(78, 67, 6250, 6666));
+            tickMs += 1000;
+            utc = utc.AddSeconds(1);
+        }
+
+        Assert.DoesNotContain("quietIdle:true/4/1", hw.Calls, "Active gaming (GPU 67C) must NEVER drop EC to Balanced (0x01) which throttles CPU to 35W.");
     }
 
     [TestMethod]

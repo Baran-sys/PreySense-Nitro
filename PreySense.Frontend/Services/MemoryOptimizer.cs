@@ -15,13 +15,6 @@ internal static class MemoryOptimizer
 {
     private static int _trimInProgress;
     private static long _lastTrimTicks;
-    private static long _lastEmptyWorkingSetTicks;
-
-    [DllImport("psapi.dll")]
-    private static extern bool EmptyWorkingSet(IntPtr hProcess);
-
-    [DllImport("kernel32.dll")]
-    private static extern bool SetProcessWorkingSetSize(IntPtr hProcess, IntPtr dwMinimumWorkingSetSize, IntPtr dwMaximumWorkingSetSize);
 
     public static void SchedulePostStartupOptimization()
     {
@@ -57,24 +50,10 @@ internal static class MemoryOptimizer
         {
             long now = Environment.TickCount64;
             Interlocked.Exchange(ref _lastTrimTicks, now);
-            GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-            GC.WaitForPendingFinalizers();
-            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
-
-            if (aggressiveWorkingSetTrim)
-            {
-                long lastEmpty = Interlocked.Read(ref _lastEmptyWorkingSetTicks);
-                using var proc = Process.GetCurrentProcess();
-                IntPtr handle = proc.Handle;
-                _ = SetProcessWorkingSetSize(handle, (IntPtr)(-1), (IntPtr)(-1));
-                // Throttle full working-set eviction so reopening windows quickly never suffers page-in stutter.
-                if (lastEmpty == 0 || now - lastEmpty >= 300_000)
-                {
-                    Interlocked.Exchange(ref _lastEmptyWorkingSetTicks, now);
-                    _ = EmptyWorkingSet(handle);
-                }
-            }
+            // Non-blocking optimized GC avoids stalling background telemetry threads or causing
+            // working-set page-fault storms that wake the CPU out of deep C-states at idle.
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false, compacting: false);
+            _ = aggressiveWorkingSetTrim;
         }
         catch
         {

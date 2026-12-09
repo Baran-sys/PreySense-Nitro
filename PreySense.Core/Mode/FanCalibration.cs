@@ -268,6 +268,8 @@ public sealed class FanCalibrationData
     public int ManualZeroCpuRpm { get; set; }
     public int ManualZeroGpuRpm { get; set; }
     public bool PreferManualZeroIdle { get; set; }
+    /// <summary>True when WMI Manual 0% probe verified both fans physically stop (0 RPM) while Auto modes spin.</summary>
+    public bool ManualZeroStopsFans { get; set; }
 
     [JsonIgnore]
     public bool IsCalibrated => Cpu is { IsCalibrated: true } && Gpu is { IsCalibrated: true };
@@ -278,7 +280,8 @@ public sealed class FanCalibrationData
         BalancedAutoCpuRpm > 0 || BalancedAutoGpuRpm > 0 ||
         EcoAutoCpuRpm > 0 || EcoAutoGpuRpm > 0 ||
         ManualZeroCpuRpm > 0 || ManualZeroGpuRpm > 0 ||
-        PreferManualZeroIdle;
+        PreferManualZeroIdle ||
+        ManualZeroStopsFans;
 
     public (int CpuRpm, int GpuRpm) GetIdleAutoRpms(byte mode) => mode switch
     {
@@ -325,6 +328,7 @@ public sealed class FanCalibrationData
         EcoAutoGpuRpm = EcoAutoGpuRpm,
         ManualZeroCpuRpm = ManualZeroCpuRpm,
         ManualZeroGpuRpm = ManualZeroGpuRpm,
-        PreferManualZeroIdle = PreferManualZeroIdle
+        PreferManualZeroIdle = PreferManualZeroIdle,
+        ManualZeroStopsFans = ManualZeroStopsFans
     };
 }

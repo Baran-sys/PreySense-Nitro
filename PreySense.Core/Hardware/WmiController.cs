@@ -1091,6 +1091,15 @@ namespace PreySense.Helpers
                 ?? (CpuVendorHelper.IsAmd ? ThermalLimits.AmdCpuDefault : ThermalLimits.IntelCpuDefault);
             int gpuLim = PreySense.Gpu.NvmlHelper.GetCachedGpuSlowdownTemp(allowLiveQuery: false) ?? ThermalLimits.GpuDefault;
 
+            var mmioBackend = CpuDriverRuntime.Backend is { IsInitialized: true } initializedBackend
+                ? initializedBackend
+                : null;
+            bool probeExtended = CompalDirectEcFanController.FindCandidateProfile(
+                AcerModel.ProductName,
+                AcerModel.BaseBoardProduct,
+                AcerModel.EcVersion) is not null;
+            var compalMmio = CompalEcMmioReader.CollectProbe(mmioBackend, probeExtendedRegion: probeExtended);
+
             return new PreySense.Core.Diagnostics.EcProbeData(
                 ModelName: AcerModel.ProductName,
                 BiosVersion: AcerModel.BiosVersion,
@@ -1107,7 +1116,10 @@ namespace PreySense.Helpers
                 RawSensorReadings: readings,
                 DustDefenderSupported: IsDustDefenderSupported(),
                 DustDefenderRunning: IsDustDefenderRunning(),
-                EcHid: ecHidSnap);
+                EcHid: ecHidSnap,
+                BaseBoardProduct: AcerModel.BaseBoardProduct,
+                EcVersion: AcerModel.EcVersion,
+                CompalMmio: compalMmio);
         }
 
         private static System.Collections.Generic.IReadOnlyList<string> GetWmiClassMethods(ManagementObject? obj)
@@ -1412,10 +1424,18 @@ namespace PreySense.Helpers
 
         public bool SetGpuMuxMode(int mode)
         {
-            if (mode == GpuMuxDiscrete && GetGpuMuxModeWmi() is not (GpuMuxOptimus or GpuMuxDiscrete or GpuMuxAuto))
+            if (mode == GpuMuxDiscrete)
             {
-                AppLogger.Log("SetGpuMuxMode: Blocked GpuMuxDiscrete because GetGpuMuxModeWmi() returned null (unsupported firmware MUX).");
-                return false;
+                if (AcerModel.IsKnownNoMuxModel(AcerModel.ProductName))
+                {
+                    AppLogger.Log($"SetGpuMuxMode: Blocked GpuMuxDiscrete on known non-MUX model '{AcerModel.ProductName}'.");
+                    return false;
+                }
+                if (GetGpuMuxModeWmi() is not (GpuMuxOptimus or GpuMuxDiscrete or GpuMuxAuto))
+                {
+                    AppLogger.Log("SetGpuMuxMode: Blocked GpuMuxDiscrete because GetGpuMuxModeWmi() returned null (unsupported firmware MUX).");
+                    return false;
+                }
             }
 
             ulong payload = GpuMuxPayload(mode);

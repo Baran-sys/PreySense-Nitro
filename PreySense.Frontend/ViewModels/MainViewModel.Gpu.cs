@@ -48,11 +48,18 @@ namespace PreySense.Frontend.ViewModels
             try
             {
                 int? baseline = GpuPowerBaseline.ReadWatts();
-                if (!baseline.HasValue)
+                if (!baseline.HasValue && DeviceHelper.GetDisplayDevicePowerState("VEN_10DE") == 1)
                 {
-                    int? detected = PreySense.Gpu.NvmlHelper.GetGpuDefaultPowerLimitWatts();
-                    if (detected.HasValue)
-                        baseline = GpuPowerBaseline.SaveOnce(detected.Value);
+                    try
+                    {
+                        int? detected = PreySense.Gpu.NvmlHelper.GetGpuDefaultPowerLimitWatts();
+                        if (detected.HasValue)
+                            baseline = GpuPowerBaseline.SaveOnce(detected.Value);
+                    }
+                    finally
+                    {
+                        PreySense.Gpu.NvmlHelper.Shutdown();
+                    }
                 }
 
                 if (_disposed)
@@ -669,11 +676,11 @@ namespace PreySense.Frontend.ViewModels
 
         private static void RestartToApplyGpuMode()
         {
-            // /t 0 and no comment. A delayed shutdown with /c opens a second Windows dialog.
+            // Graceful restart without /f so open apps can prompt to save unsaved work.
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
             {
                 FileName = "shutdown.exe",
-                Arguments = "/r /t 0 /f",
+                Arguments = "/r /t 0",
                 CreateNoWindow = true,
                 UseShellExecute = false
             });

@@ -16,6 +16,10 @@ namespace PreySense.Frontend.Services
         private readonly Lazy<CustomLightingEffectsEngine> _lightingEngine;
         private readonly Lazy<int?> _memorySpeed = new(ReadMemorySpeed);
         private readonly BatteryPowerReader _batteryPowerReader = new();
+        private readonly object _directEcGate = new();
+        private PreySense.Core.Hardware.CompalDirectEcFanController? _directEcFans;
+        private bool _directEcAttempted;
+        private string? _directEcStatus;
         private int _kbdTimeoutSeconds;
 
         public event EventHandler<byte>? PowerModeChanged;
@@ -66,8 +70,10 @@ namespace PreySense.Frontend.Services
             int wmiTemp = _wmi.CpuTemp;
             return wmiTemp is > 0 and <= 125 ? wmiTemp : null;
         }
-        float? ITelemetrySources.ReadCpuVoltage() => PreySense.Core.Hardware.CpuDriverRuntime.Telemetry?.ReadCoreVoltageVid();
-        float? ITelemetrySources.ReadCpuPower() => PreySense.Core.Hardware.CpuDriverRuntime.Telemetry?.ReadPackagePowerWatts();
+        float? ITelemetrySources.ReadCpuVoltage() =>
+            PreySense.Core.Hardware.CpuVendorHelper.IsAmd ? null : PreySense.Core.Hardware.CpuDriverRuntime.Telemetry?.ReadCoreVoltageVid();
+        float? ITelemetrySources.ReadCpuPower() =>
+            PreySense.Core.Hardware.CpuVendorHelper.IsAmd ? null : PreySense.Core.Hardware.CpuDriverRuntime.Telemetry?.ReadPackagePowerWatts();
         int? ITelemetrySources.ReadRamSpeed() => _memorySpeed.Value;
         string? ITelemetrySources.ReadDisplayGpuName() => DisplayManager.GetPrimaryDisplayGpuName();
         BatteryPowerReading? ITelemetrySources.ReadBatteryPower() => _batteryPowerReader.Read();
@@ -87,8 +93,9 @@ namespace PreySense.Frontend.Services
             {
                 NvmlHelper.Shutdown();
                 int ecGpuTemp = _wmi.GpuTemp;
-                if (ecGpuTemp is > 0 and <= 125)
-                    return new NvidiaGpuControl.Metrics(true, ecGpuTemp, null, null, null, null, null, null, null);
+                return ecGpuTemp is > 0 and <= 125
+                    ? new NvidiaGpuControl.Metrics(true, ecGpuTemp, null, null, null, null, null, null, null)
+                    : default;
             }
             return Gpu.ReadMetrics(metrics);
         }
@@ -101,13 +108,16 @@ namespace PreySense.Frontend.Services
             bool effective = (requested & TelemetryMetrics.CpuEffectiveClock) != 0;
             if (!active && !effective) return default;
 
-            var sample = PreySense.Core.Hardware.CpuDriverRuntime.Telemetry?.SampleTopologyClocks(includeEffective: effective);
-            if (sample is { } clocks && (clocks.PCoreActiveMhz.HasValue || clocks.ECoreActiveMhz.HasValue))
+            if (!PreySense.Core.Hardware.CpuVendorHelper.IsAmd)
             {
-                static int? Max(int? a, int? b) => a.HasValue && b.HasValue ? Math.Max(a.Value, b.Value) : a ?? b;
-                return new(active ? clocks.PCoreActiveMhz : null, active ? clocks.ECoreActiveMhz : null,
-                    active ? Max(clocks.PCoreActiveMhz, clocks.ECoreActiveMhz) : null,
-                    effective ? Max(clocks.PCoreEffectiveMhz, clocks.ECoreEffectiveMhz) : null);
+                var sample = PreySense.Core.Hardware.CpuDriverRuntime.Telemetry?.SampleTopologyClocks(includeEffective: effective);
+                if (sample is { } clocks && (clocks.PCoreActiveMhz.HasValue || clocks.ECoreActiveMhz.HasValue))
+                {
+                    static int? Max(int? a, int? b) => a.HasValue && b.HasValue ? Math.Max(a.Value, b.Value) : a ?? b;
+                    return new(active ? clocks.PCoreActiveMhz : null, active ? clocks.ECoreActiveMhz : null,
+                        active ? Max(clocks.PCoreActiveMhz, clocks.ECoreActiveMhz) : null,
+                        effective ? Max(clocks.PCoreEffectiveMhz, clocks.ECoreEffectiveMhz) : null);
+                }
             }
 
             // Universal Native OS Fallback: works on AMD Ryzen (ANV16-41 etc.) & systems without kernel MSR driver
@@ -138,6 +148,8 @@ namespace PreySense.Frontend.Services
 
         (int? Pl1Watts, int? Pl2Watts) ITelemetrySources.ReadCpuPowerLimits()
         {
+            if (PreySense.Core.Hardware.CpuVendorHelper.IsAmd)
+                return default;
             var snap = PreySense.Core.Hardware.CpuDriverRuntime.PowerLimits?.ReadMsrPowerLimits();
             if (snap is { Success: true } s)
             {
@@ -204,20 +216,27 @@ namespace PreySense.Frontend.Services
 
         public bool SetFanMode(byte cpuMode, byte gpuMode)
         {
+            RestoreDirectEcFansToAuto();
             return _wmi.SetFanControl(cpuMode);
         }
 
         public bool SetFanSpeeds(byte cpuPercentage, byte gpuPercentage)
         {
+            RestoreDirectEcFansToAuto();
             return _wmi.SetFanControl(2, cpuPercentage, gpuPercentage);
         }
 
         public bool SetFanSpeedsWithManualZero(byte cpuPercentage, byte gpuPercentage, bool cpuManualZero, bool gpuManualZero)
         {
+            RestoreDirectEcFansToAuto();
             return _wmi.SetFanControl(2, cpuPercentage, gpuPercentage, cpuManualZero, gpuManualZero);
         }
 
-        public bool TrySetManualZeroFans() => _wmi.SetManualZeroFansWmi();
+        public bool TrySetManualZeroFans()
+        {
+            RestoreDirectEcFansToAuto();
+            return _wmi.SetManualZeroFansWmi();
+        }
 
         public bool SetQuietIdleBase(bool enable, byte userPowerMode, byte quietBaseMode = 0x01) =>
             _wmi.SetQuietIdleBase(enable, userPowerMode, quietBaseMode);
@@ -243,6 +262,207 @@ namespace PreySense.Frontend.Services
         public bool IsDustDefenderRunning() => _wmi.IsDustDefenderRunning();
         public string BuildEcProbeReport() =>
             PreySense.Core.Diagnostics.EcProbeReportBuilder.FormatReport(_wmi.CollectEcProbeData());
+
+        private PreySense.Core.Hardware.CompalDirectEcFanController? EnsureDirectEcController()
+        {
+            lock (_directEcGate)
+            {
+                if (_directEcAttempted)
+                    return _directEcFans;
+                _directEcAttempted = true;
+                return TryInitializeDirectEcLocked(allowUnverifiedCandidate: false);
+            }
+        }
+
+        private PreySense.Core.Hardware.CompalDirectEcFanController? TryInitializeDirectEcLocked(bool allowUnverifiedCandidate)
+        {
+            var backend = PreySense.Core.Hardware.CpuDriverRuntime.Backend;
+            if (backend is not { IsInitialized: true })
+            {
+                _directEcStatus = "Kernel driver is not initialized.";
+                return null;
+            }
+
+            PreySense.Core.Configuration.DirectEcVerificationRecord? savedVerification = null;
+            try
+            {
+                savedVerification = PreySense.Core.Configuration.ConfigurationService.Instance.GetCurrent().Fans.DirectEcVerification;
+            }
+            catch { }
+
+            var qual = PreySense.Core.Hardware.CompalDirectEcFanController.TryCreate(
+                backend,
+                PreySense.Core.Hardware.AcerModel.ProductName,
+                PreySense.Core.Hardware.AcerModel.BaseBoardProduct,
+                PreySense.Core.Hardware.AcerModel.EcVersion,
+                out var ctrl,
+                savedVerification: savedVerification,
+                biosVersion: PreySense.Core.Hardware.AcerModel.BiosVersion,
+                allowUnverifiedCandidateForQualification: allowUnverifiedCandidate);
+
+            _directEcStatus = qual.Reason;
+            if (!allowUnverifiedCandidate)
+            {
+                _directEcFans = ctrl;
+                if (ctrl is not null)
+                {
+                    AppLogger.Log($"[DirectEC] {qual.Reason}");
+                    AppDomain.CurrentDomain.ProcessExit -= OnProcessExitRestoreDirectEc;
+                    AppDomain.CurrentDomain.ProcessExit += OnProcessExitRestoreDirectEc;
+                }
+            }
+            return ctrl;
+        }
+
+        private void OnProcessExitRestoreDirectEc(object? sender, EventArgs e)
+        {
+            try { RestoreDirectEcFansToAuto(); }
+            catch { }
+            try { SetFanMode(0, 0); }
+            catch { }
+        }
+
+        public bool IsDirectEcFanControlSupported => EnsureDirectEcController() is not null;
+
+        public bool IsDirectEcCandidateHardware
+        {
+            get
+            {
+                if (IsDirectEcFanControlSupported)
+                    return true;
+                var backend = PreySense.Core.Hardware.CpuDriverRuntime.Backend;
+                if (backend is not { IsInitialized: true })
+                    return false;
+                return PreySense.Core.Hardware.CompalDirectEcFanController.FindCandidateProfile(
+                    PreySense.Core.Hardware.AcerModel.ProductName,
+                    PreySense.Core.Hardware.AcerModel.BaseBoardProduct,
+                    PreySense.Core.Hardware.AcerModel.EcVersion) is not null;
+            }
+        }
+
+        public PreySense.Core.Hardware.CompalDirectEcProfile? ActiveDirectEcProfile =>
+            EnsureDirectEcController()?.Profile
+            ?? PreySense.Core.Hardware.CompalDirectEcFanController.FindCandidateProfile(
+                PreySense.Core.Hardware.AcerModel.ProductName,
+                PreySense.Core.Hardware.AcerModel.BaseBoardProduct,
+                PreySense.Core.Hardware.AcerModel.EcVersion);
+
+        public bool TrySetDirectEcFanLevels(byte? cpuLevel, byte? gpuLevel)
+        {
+            var ctrl = EnsureDirectEcController();
+            if (ctrl is null)
+                return false;
+            if (!ctrl.TrySetDirectLevels(cpuLevel, gpuLevel, out string? err))
+            {
+                if (!string.IsNullOrWhiteSpace(err))
+                    AppLogger.Log($"[DirectEC] SetDirectLevels({cpuLevel}, {gpuLevel}) failed: {err}");
+                return false;
+            }
+            return true;
+        }
+
+        public bool RestoreDirectEcFansToAuto()
+        {
+            PreySense.Core.Hardware.CompalDirectEcFanController? ctrl;
+            lock (_directEcGate) { ctrl = _directEcFans; }
+            if (ctrl is null || !ctrl.IsOverrideActive)
+                return true;
+            bool ok = ctrl.RestoreAuto();
+            if (!ok)
+                AppLogger.Log("[DirectEC] Warning: RestoreAuto reported an MMIO error.");
+            return ok;
+        }
+
+        public async System.Threading.Tasks.Task<PreySense.Core.Hardware.DirectEcVerificationResult?> TryVerifyDirectEcAsync(
+            IProgress<string>? progress = null,
+            System.Threading.CancellationToken cancellationToken = default)
+        {
+            PreySense.Core.Hardware.CompalDirectEcFanController? activeCtrl = EnsureDirectEcController();
+            PreySense.Core.Hardware.CompalDirectEcFanController? tempCtrl = null;
+            PreySense.Core.Hardware.CompalDirectEcFanController? targetCtrl = activeCtrl;
+
+            if (targetCtrl is null)
+            {
+                lock (_directEcGate)
+                {
+                    tempCtrl = TryInitializeDirectEcLocked(allowUnverifiedCandidate: true);
+                }
+                targetCtrl = tempCtrl;
+            }
+
+            if (targetCtrl is null)
+                return null;
+
+            try
+            {
+                var result = await targetCtrl.RunQualificationAsync(
+                    readWmiTelemetry: () =>
+                    {
+                        var (cpuRpm, gpuRpm) = _wmi.ReadExactFanRpms();
+                        return (cpuRpm, gpuRpm, _wmi.CpuTemp);
+                    },
+                    progress: progress,
+                    cancellationToken: cancellationToken);
+
+                if (result.Passed)
+                {
+                    var record = new PreySense.Core.Configuration.DirectEcVerificationRecord
+                    {
+                        ProfileId = result.Profile.ProfileId,
+                        ModelName = PreySense.Core.Hardware.AcerModel.ProductName,
+                        BaseBoardProduct = PreySense.Core.Hardware.AcerModel.BaseBoardProduct,
+                        BiosVersion = PreySense.Core.Hardware.AcerModel.BiosVersion,
+                        EcVersion = PreySense.Core.Hardware.AcerModel.EcVersion,
+                        MmioBase = result.MmioBase,
+                        MaxDirectLevel = result.Profile.MaxDirectLevel,
+                        ZeroRpmVerified = result.ZeroRpmVerified,
+                        VerifiedAtUtc = DateTime.UtcNow
+                    };
+
+                    try
+                    {
+                        PreySense.Core.Configuration.ConfigurationService.Instance.Update(
+                            cfg => cfg.Fans.DirectEcVerification = record);
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLogger.Log($"[DirectEC] Failed to persist verification fingerprint: {ex.Message}");
+                    }
+
+                    lock (_directEcGate)
+                    {
+                        if (_directEcFans is null && tempCtrl is not null)
+                        {
+                            _directEcFans = tempCtrl;
+                            tempCtrl = null; // Ownership transferred to live service
+                            _directEcAttempted = true;
+                            _directEcStatus = result.Summary;
+                            AppDomain.CurrentDomain.ProcessExit -= OnProcessExitRestoreDirectEc;
+                            AppDomain.CurrentDomain.ProcessExit += OnProcessExitRestoreDirectEc;
+                        }
+                    }
+                    AppLogger.Log($"[DirectEC] Live Stage 1+2 verification PASSED: {result.Summary}");
+                }
+                else
+                {
+                    AppLogger.Log($"[DirectEC] Live Stage 1+2 verification did not pass: {result.Summary}");
+                }
+
+                return result;
+            }
+            finally
+            {
+                tempCtrl?.Dispose();
+            }
+        }
+
+        public async System.Threading.Tasks.Task<string> RunDirectEcSafeSelfTestAsync(System.Threading.CancellationToken cancellationToken = default)
+        {
+            var verify = await TryVerifyDirectEcAsync(progress: null, cancellationToken: cancellationToken);
+            if (verify is null)
+                return $"Direct-EC self-test unavailable: {_directEcStatus ?? "Hardware does not match any verified Compal ENE 8051 Direct-EC profile."}";
+            return verify.DetailedReport;
+        }
 
         public int GetBatteryChargeLimit()
         {
@@ -447,6 +667,12 @@ namespace PreySense.Frontend.Services
 
         public void Dispose()
         {
+            AppDomain.CurrentDomain.ProcessExit -= OnProcessExitRestoreDirectEc;
+            lock (_directEcGate)
+            {
+                _directEcFans?.Dispose();
+                _directEcFans = null;
+            }
             if (_lightingEngine.IsValueCreated)
                 _lightingEngine.Value.Dispose();
             _batteryPowerReader.Dispose();

@@ -64,6 +64,16 @@ public sealed class HybridCpuTemperatureProvider : IDisposable
         get { lock (_gate) return _glitchCount; }
     }
 
+    public void ResetForReinitialization()
+    {
+        lock (_gate)
+        {
+            if (_disposed || _pawnModule is not null)
+                return;
+            _initialized = false;
+        }
+    }
+
     public int? ReadPackageTemperature()
     {
         lock (_gate)

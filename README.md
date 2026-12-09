@@ -16,7 +16,7 @@ Verified across Acer Predator Helios (PH16, PH18, PHN16, PHN16S) and Acer Nitro 
 - Full support for AMD Ryzen processors (Zen 3, Zen 4, Zen 5 including Ryzen 7 8845HS, 7840HS, 7735HS, 5600H) and Intel Core (10th to 14th Gen, Core Ultra).
 - Native user-mode CPU telemetry engine powered by Windows Kernel Power Information (`CallNtPowerInformation`), delivering real-time per-core clock tracking without kernel driver dependency.
 - Direct Embedded Controller (EC) sensor readings for CPU and GPU package temperatures, chassis intake, and exhaust fan RPMs.
-- **PROCHOT Offset (Intel Core Thermal Floor)**: Fine-grained temperature target adjustment via MSR 0x1FC (`IA32_TEMPERATURE_TARGET`). Automatically detected on unlocked Intel processors and gracefully gated on AMD systems.
+- **PROCHOT Offset (Intel Core Thermal Floor)**: Fine-grained temperature target adjustment via MSR 0x1A2 (`MSR_TEMPERATURE_TARGET`). Automatically detected on unlocked Intel processors and gracefully gated on AMD systems.
 
 ### Intelligent Fan Curve Control, Calibration & Silent Idle
 - **Sub-2000 RPM & Silent Idle Support**: Lowers fan operating boundaries down to 1800 RPM and supports 0 RPM Silent Idle on compatible Acer EC firmware, breaking free from fixed 2400+ RPM manufacturer minimums.

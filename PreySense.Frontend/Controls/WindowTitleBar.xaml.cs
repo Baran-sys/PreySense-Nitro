@@ -14,7 +14,6 @@ namespace PreySense.Frontend.Controls
 
         private bool _isDragging;
         private POINT _dragStartCursor;
-        private RECT _dragStartRect;
         private IntPtr _dragHwnd;
 
         [StructLayout(LayoutKind.Sequential)]
@@ -125,12 +124,16 @@ namespace PreySense.Frontend.Controls
             if (window == null)
                 return;
 
-            _dragHwnd = new WindowInteropHelper(window).Handle;
-            if (_dragHwnd != IntPtr.Zero && GetCursorPos(out _dragStartCursor) && GetWindowRect(_dragHwnd, out _dragStartRect))
+            // Use native Win32 DragMove (SC_MOVE) to eliminate Acrylic SetWindowPos jitter
+            // and preserve native Windows Snap / multi-monitor DPI transitions.
+            try
             {
-                _isDragging = true;
-                TitleBarGrid.CaptureMouse();
                 e.Handled = true;
+                window.DragMove();
+            }
+            catch
+            {
+                // Fallback if mouse button was already released before DragMove started.
             }
         }
 

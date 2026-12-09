@@ -37,7 +37,7 @@ namespace PreySense.Frontend.ViewModels
         public string DiagnosticMessage
         {
             get => _diagnosticMessage;
-            private set { _diagnosticMessage = value; AppLogger.Log(value); }
+            internal set { _diagnosticMessage = value; AppLogger.Log(value); }
         }
         [ObservableProperty] private bool _isBusy = false;
 

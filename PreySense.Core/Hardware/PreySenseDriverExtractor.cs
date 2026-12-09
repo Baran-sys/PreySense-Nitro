@@ -79,7 +79,13 @@ public class PreySenseDriverExtractor : IPreySenseDriverExtractor
             {
                 try
                 {
-                    byte[] existingBytes = File.ReadAllBytes(_driverFilePath);
+                    byte[] existingBytes;
+                    using (var fs = new FileStream(_driverFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    {
+                        existingBytes = new byte[fs.Length];
+                        fs.ReadExactly(existingBytes);
+                    }
+
                     if (existingBytes.Length == embeddedBytes.Length)
                     {
                         byte[] existingHash = SHA256.HashData(existingBytes);
@@ -91,10 +97,10 @@ public class PreySenseDriverExtractor : IPreySenseDriverExtractor
                         }
                     }
                 }
-                catch (IOException)
+                catch (IOException ex)
                 {
-                    extractedPath = _driverFilePath;
-                    return true;
+                    errorMessage = $"Unable to verify integrity of existing driver file '{_driverFilePath}': {ex.Message}";
+                    return false;
                 }
             }
 

@@ -22,7 +22,7 @@
                     <controls:SettingSwitchRow x:Name="SyncAllModesRow" Title="Sync All Modes" Margin="0,0,0,4"
                         ToolTip="Copy the active fan curve and timing settings to all performance modes when saving."/>
                     <controls:SettingActionRow x:Name="CalibrationRow" Title="Fan Calibration"
-                        ToolTip="Measure your laptop's real fan RPM-to-duty response and quiet idle floor so custom curves hit accurate RPM targets."
+                        ToolTip="Automatically verify your laptop's best supported fan control (Compal Direct-EC PWM or WMI) and calibrate real RPM-to-duty response with zero extra setup."
                         ActionText="Calibrate Fans" Click="CalibrateFans_Click" Margin="0,0,0,2"/>
                     <TextBlock x:Name="CalibrationStatusText" Text="Not calibrated - click Calibrate Fans"
                         TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
@@ -78,6 +78,11 @@
                             Minimum="0" Maximum="5" SmallChange="1" LargeChange="1" TickFrequency="1"
                             IsSnapToTickEnabled="True" Value="2" ValueText="2 °C"
                             ValueChanged="CurveSlider_ValueChanged" Margin="0,0,0,2"/>
+                        <controls:SettingSliderRow x:Name="IdleStopHysteresisRow" Title="Idle Stop Hysteresis"
+                            ToolTip="Separate temperature drop (°C) below the first active curve point before returning to silent idle or 0 RPM (0 = inherit Hysteresis)."
+                            Minimum="0" Maximum="15" SmallChange="1" LargeChange="1" TickFrequency="1"
+                            IsSnapToTickEnabled="True" Value="0" ValueText="Auto"
+                            ValueChanged="CurveSlider_ValueChanged" Margin="0,0,0,2"/>
                         <controls:SettingValueRow x:Name="MinRpmFloorRow" Title="Min RPM Floor"
                             ToolTip="Lowest nonzero fan speed allowed when active cooling starts above your idle threshold."
                             Minimum="1800" Maximum="3000" Unit="RPM" Value="1800"
@@ -87,9 +92,18 @@
                             IsChecked="True" Margin="0,0,0,2"/>
                         <controls:SettingSwitchRow x:Name="SafeQuietIdleBaseRow" Title="Quiet EC Base on Idle (&lt; Min)"
                             ToolTip="Use the steady Balanced EC base rather than Quiet EC mode during silent idle to avoid 20-second fan pulsing on Nitro/Predator."
-                            IsChecked="True" Margin="0,0,0,6"/>
+                            IsChecked="True" Margin="0,0,0,2"/>
+                        <controls:SettingSwitchRow x:Name="AllowZeroRpmSilentIdleRow" Title="Allow 0 RPM Silent Idle"
+                            ToolTip="Opt-in true 0 RPM fan stop during cool idle (CPU &lt; 55°C, GPU &lt; 48°C) when calibration confirmed Manual 0% stops fans."
+                            IsChecked="False" Margin="0,0,0,2"/>
+                        <controls:SettingSwitchRow x:Name="UseDirectEcFanControlRow" Title="Direct EC Smooth Fan Control"
+                            ToolTip="Bypass coarse WMI 10% gears and 3000 RPM kick-zone on verified Compal EC laptops with smooth N-step PWM control and automatic thermal/exit safety restore."
+                            IsChecked="False" Visibility="Collapsed" Margin="0,0,0,2"/>
+                        <controls:SettingSwitchRow x:Name="AcousticFanBalancingRow" Title="Acoustic Fan Balancing (Cross-Cooling)"
+                            ToolTip="Asymmetrically raises the slower fan to assist cooling across shared heatpipes and gently trims peak fan RPM for quieter acoustics, keeping a 200 RPM anti-beat offset and disengaging trim at high temperatures (CPU ≥ 88°C / GPU ≥ 82°C)."
+                            IsChecked="False" Margin="0,0,0,6"/>
                         <Border BorderBrush="{DynamicResource BorderSecondBrush}" BorderThickness="1" CornerRadius="4" Padding="4"
-                                ToolTip="Drag curve points to adjust temperature and RPM; double-click to add a point, right-click to remove.">
+                                ToolTip="Solid line = your custom curve; dashed line = factory EC reference. Drag points to adjust; double-click to add, right-click to remove.">
                             <controls:WpfFanCurveControl x:Name="Curve" Height="215"/>
                         </Border>
                         <controls:SettingValueRow x:Name="RowTemp" Title="Temp" Minimum="30" Maximum="100" Unit="&#xB0;C" ValueCommitted="StageField_Committed" Margin="0,5,0,0"

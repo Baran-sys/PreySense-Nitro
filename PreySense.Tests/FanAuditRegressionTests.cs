@@ -566,11 +566,11 @@ public class FanAuditRegressionTests
         SetField(vm, "_ecLatchReliefActive", false);
 
         var follower = GetField<FanCurveFollower>(vm, "_fanFollower");
-        follower.EvaluateClosedLoop(76, 60, 4500, 4945, profile, cal, nowMs: tickMs);
+        follower.EvaluateClosedLoop(76, 52, 4500, 4945, profile, cal, nowMs: tickMs);
 
-        var latchedTelemetry = MakeTelemetry(76, 60, 6200, 4945);
-        Invoke(vm, "EvaluateOverSpeedLatchRelief", utc, (byte)0x04, 10, 10, false, latchedTelemetry, 60, cal, hw.Limits);
-        bool triggered = (bool)Invoke(vm, "EvaluateOverSpeedLatchRelief", utc.AddSeconds(6), (byte)0x04, 10, 10, false, latchedTelemetry, 60, cal, hw.Limits)!;
+        var latchedTelemetry = MakeTelemetry(76, 52, 6200, 4945);
+        Invoke(vm, "EvaluateOverSpeedLatchRelief", utc, (byte)0x04, 10, 10, false, latchedTelemetry, 52, cal, hw.Limits);
+        bool triggered = (bool)Invoke(vm, "EvaluateOverSpeedLatchRelief", utc.AddSeconds(6), (byte)0x04, 10, 10, false, latchedTelemetry, 52, cal, hw.Limits)!;
 
         Assert.IsTrue(triggered);
         Assert.IsTrue(GetField<bool>(vm, "_ecLatchReliefActive"), "_ecLatchReliefActive must become true even when 0x01 was already engaged.");

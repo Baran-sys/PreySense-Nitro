@@ -39,23 +39,33 @@ namespace PreySense.Frontend.Controls
             set => SetValue(OffTextProperty, value);
         }
 
+        private bool _togglingFromPointer;
+
+        protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+        {
+            _togglingFromPointer = true;
+            try { base.OnMouseLeftButtonUp(e); }
+            finally { _togglingFromPointer = false; }
+        }
+
         protected override void OnToggle()
         {
             if (!IsEnabled) return;
 
-            // Determine if mouse was clicked on left half (Off) or right half (On)
-            var pos = Mouse.GetPosition(this);
-            if (ActualWidth > 0 && pos.X >= 0 && pos.X <= ActualWidth && pos.Y >= 0 && pos.Y <= ActualHeight)
+            // Only use pointer X-coordinate when toggled by an actual mouse click;
+            // keyboard (Space/Enter) must always toggle cleanly regardless of cursor position.
+            if (_togglingFromPointer)
             {
-                bool targetState = pos.X > (ActualWidth / 2.0);
-                // If user clicks currently active side, toggle it; otherwise set target state
-                IsChecked = (IsChecked == targetState) ? !targetState : targetState;
+                var pos = Mouse.GetPosition(this);
+                if (ActualWidth > 0 && pos.X >= 0 && pos.X <= ActualWidth && pos.Y >= 0 && pos.Y <= ActualHeight)
+                {
+                    bool targetState = pos.X > (ActualWidth / 2.0);
+                    IsChecked = (IsChecked == targetState) ? !targetState : targetState;
+                    return;
+                }
             }
-            else
-            {
-                // Keyboard (Space/Enter) or programmatic toggle
-                IsChecked = !IsChecked;
-            }
+
+            IsChecked = !IsChecked;
         }
     }
 }

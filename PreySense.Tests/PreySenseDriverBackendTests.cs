@@ -276,7 +276,9 @@ public class PreySenseDriverBackendTests
     public void Initialize_WhenServiceRunningAndDeviceAccessible_Succeeds()
     {
         var mockOps = new MockDriverDeviceOps { ServiceIsRunning = true };
-        using var backend = new PreySenseDriverBackend("PreySenseDriver", mockOps);
+        var stubExtractor = new StubDriverExtractor();
+        using var service = new PreySenseDriverService("PreySenseDriver", mockOps, stubExtractor);
+        using var backend = new PreySenseDriverBackend("PreySenseDriver", mockOps, service);
 
         bool ok = backend.Initialize(out string? err);
         Assert.IsTrue(ok);
@@ -294,7 +296,9 @@ public class PreySenseDriverBackendTests
             ServiceStatusDetail = "Service state is 1 (STOPPED)",
             OpenDeviceException = new FileNotFoundException("Device not found")
         };
-        using var backend = new PreySenseDriverBackend("PreySenseDriver", mockOps);
+        var stubExtractor = new StubDriverExtractor();
+        using var service = new PreySenseDriverService("PreySenseDriver", mockOps, stubExtractor);
+        using var backend = new PreySenseDriverBackend("PreySenseDriver", mockOps, service);
 
         bool ok = backend.Initialize(out string? err, attemptStartService: false);
         Assert.IsFalse(ok);
@@ -315,7 +319,9 @@ public class PreySenseDriverBackendTests
             ServiceStartShouldSucceed = true
         };
 
-        using var backend = new PreySenseDriverBackend("PreySenseDriver", mockOps);
+        var stubExtractor = new StubDriverExtractor();
+        using var service = new PreySenseDriverService("PreySenseDriver", mockOps, stubExtractor);
+        using var backend = new PreySenseDriverBackend("PreySenseDriver", mockOps, service);
 
         bool ok = backend.Initialize(out string? err, attemptStartService: true);
         Assert.IsTrue(ok);
@@ -332,7 +338,9 @@ public class PreySenseDriverBackendTests
             ServiceIsRunning = true,
             OpenDeviceException = new UnauthorizedAccessException("Access denied opening device '\\\\.\\PreySenseDriver'. Win32 Error 5 (ERROR_ACCESS_DENIED). Run as Administrator.")
         };
-        using var backend = new PreySenseDriverBackend("PreySenseDriver", mockOps);
+        var stubExtractor = new StubDriverExtractor();
+        using var service = new PreySenseDriverService("PreySenseDriver", mockOps, stubExtractor);
+        using var backend = new PreySenseDriverBackend("PreySenseDriver", mockOps, service);
 
         bool ok = backend.Initialize(out string? err);
         Assert.IsFalse(ok);
@@ -347,7 +355,9 @@ public class PreySenseDriverBackendTests
         var mockOps = new MockDriverDeviceOps();
         mockOps.MsrRegisters[0x610] = 0x0042846000DF82A8UL;
 
-        using var backend = new PreySenseDriverBackend("PreySenseDriver", mockOps);
+        var stubExtractor = new StubDriverExtractor();
+        using var service = new PreySenseDriverService("PreySenseDriver", mockOps, stubExtractor);
+        using var backend = new PreySenseDriverBackend("PreySenseDriver", mockOps, service);
         bool ok = backend.ReadMsr(0x610, out ulong value);
 
         Assert.IsTrue(ok);
@@ -363,7 +373,9 @@ public class PreySenseDriverBackendTests
     {
         var mockOps = new MockDriverDeviceOps();
 
-        using var backend = new PreySenseDriverBackend("PreySenseDriver", mockOps);
+        var stubExtractor = new StubDriverExtractor();
+        using var service = new PreySenseDriverService("PreySenseDriver", mockOps, stubExtractor);
+        using var backend = new PreySenseDriverBackend("PreySenseDriver", mockOps, service);
         bool ok = backend.WriteMsr(0x610, 0x0042846000DF82A8UL);
 
         Assert.IsTrue(ok);
@@ -383,7 +395,9 @@ public class PreySenseDriverBackendTests
     public void WriteMsr_RestrictedKernelMsrs_BlockedBySafetyGuardrail()
     {
         var mockOps = new MockDriverDeviceOps();
-        using var backend = new PreySenseDriverBackend("PreySenseDriver", mockOps);
+        var stubExtractor = new StubDriverExtractor();
+        using var service = new PreySenseDriverService("PreySenseDriver", mockOps, stubExtractor);
+        using var backend = new PreySenseDriverBackend("PreySenseDriver", mockOps, service);
 
         // Sysenter MSRs (0x174 - 0x176)
         Assert.IsTrue(PreySenseDriverBackend.IsMsrRestricted(0x174));
@@ -411,7 +425,9 @@ public class PreySenseDriverBackendTests
         var mockOps = new MockDriverDeviceOps();
         mockOps.PhysicalDwords[0xFE8004BC] = 0xFF2D280FU;
 
-        using var backend = new PreySenseDriverBackend("PreySenseDriver", mockOps);
+        var stubExtractor = new StubDriverExtractor();
+        using var service = new PreySenseDriverService("PreySenseDriver", mockOps, stubExtractor);
+        using var backend = new PreySenseDriverBackend("PreySenseDriver", mockOps, service);
         bool ok = backend.ReadPhysicalDword(0xFE8004BC, out uint value);
 
         Assert.IsTrue(ok);
@@ -427,7 +443,9 @@ public class PreySenseDriverBackendTests
     {
         var mockOps = new MockDriverDeviceOps();
 
-        using var backend = new PreySenseDriverBackend("PreySenseDriver", mockOps);
+        var stubExtractor = new StubDriverExtractor();
+        using var service = new PreySenseDriverService("PreySenseDriver", mockOps, stubExtractor);
+        using var backend = new PreySenseDriverBackend("PreySenseDriver", mockOps, service);
         bool ok = backend.WritePhysicalDword(0xFE8004BC, 0xFF2D280FU);
 
         Assert.IsTrue(ok);
@@ -471,7 +489,9 @@ public class PreySenseDriverBackendTests
             ServiceIsRunning = true
         };
 
-        using (var backend = new PreySenseDriverBackend("PreySenseDriver", mockOps))
+        var stubExtractor = new StubDriverExtractor();
+        var service = new PreySenseDriverService("PreySenseDriver", mockOps, stubExtractor);
+        using (var backend = new PreySenseDriverBackend("PreySenseDriver", mockOps, service))
         {
             Assert.IsTrue(backend.Initialize(out string? err));
             Assert.AreEqual(DriverServiceOwnership.ExternalAttached, backend.ServiceOwnership);
@@ -492,7 +512,9 @@ public class PreySenseDriverBackendTests
             ServiceStartShouldSucceed = true
         };
 
-        using (var backend = new PreySenseDriverBackend("PreySenseDriver", mockOps))
+        var stubExtractor = new StubDriverExtractor();
+        var service = new PreySenseDriverService("PreySenseDriver", mockOps, stubExtractor);
+        using (var backend = new PreySenseDriverBackend("PreySenseDriver", mockOps, service))
         {
             bool init = backend.Initialize(out string? err, attemptStartService: true);
             Assert.IsTrue(init, $"Initialize failed with error: {err}");
@@ -520,6 +542,30 @@ public class PreySenseDriverBackendTests
         Assert.IsFalse(PreySenseDriverBackend.IsSupportedHostBridge(0x14E81022u));
         Assert.IsFalse(PreySenseDriverBackend.IsSupportedHostBridge(0xFFFFFFFFu));
         Assert.IsFalse(PreySenseDriverBackend.IsSupportedHostBridge(0x00000000u));
+    }
+
+    private sealed class StubDriverExtractor : IPreySenseDriverExtractor
+    {
+        public string DriverFilePath => @"C:\ProgramData\PreySense\Drivers\StubDriver.sys";
+        public bool EnsureDriverExtracted(out string? extractedPath, out string? errorMessage)
+        {
+            extractedPath = DriverFilePath;
+            errorMessage = null;
+            return true;
+        }
+    }
+
+    [TestMethod]
+    public void PawnIoCpuDriverBackend_RejectsRestrictedMsrsAndRawPhysicalMemory()
+    {
+        using var backend = new PawnIoCpuDriverBackend();
+        Assert.IsFalse(backend.WriteMsr(0xC0000082, 0));
+        Assert.IsFalse(backend.WriteMsr(0x174, 0));
+        Assert.IsFalse(backend.ReadPhysicalDword(0xFED10000, out _));
+        Assert.IsFalse(backend.WritePhysicalDword(0xFED10000, 0));
+        Assert.IsFalse(backend.ReadPhysicalByte(0xFED10000, out _));
+        Assert.IsFalse(backend.WritePhysicalByte(0xFED10000, 0));
+        Assert.IsFalse(backend.TryReadMchbar(out _));
     }
 
     #region Hardware Tests (Opt-In Disabled by default via PREYSENSE_RUN_HARDWARE_TESTS=1)

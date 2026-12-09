@@ -29,6 +29,8 @@ public static class HardwareDiagnosticsReportBuilder
         sb.AppendLine($"Timestamp (UTC): {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss}Z");
         sb.AppendLine($"App Version:     {appVersion}");
         sb.AppendLine($"Model (SMBIOS):  {(string.IsNullOrWhiteSpace(AcerModel.ProductName) ? "(unavailable)" : AcerModel.ProductName)}");
+        if (!string.IsNullOrWhiteSpace(AcerModel.BaseBoardProduct) || !string.IsNullOrWhiteSpace(AcerModel.BiosVersion) || !string.IsNullOrWhiteSpace(AcerModel.EcVersion))
+            sb.AppendLine($"Board/BIOS/EC:   {(string.IsNullOrWhiteSpace(AcerModel.BaseBoardProduct) ? "N/A" : AcerModel.BaseBoardProduct)} / {(string.IsNullOrWhiteSpace(AcerModel.BiosVersion) ? "N/A" : AcerModel.BiosVersion)} / EC {(string.IsNullOrWhiteSpace(AcerModel.EcVersion) ? "N/A" : AcerModel.EcVersion)}");
         sb.AppendLine($"OS:              {RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture})");
         sb.AppendLine($"CPU Vendor:      {(CpuVendorHelper.IsAmd ? "AMD" : "Intel")}");
         sb.AppendLine();
@@ -129,8 +131,13 @@ public static class HardwareDiagnosticsReportBuilder
 
         // Telemetry Snapshot
         sb.AppendLine("--- Fan Control Capabilities ---");
-        var fanCaps = FanHardwareCapabilities.TryGetVerified(AcerModel.ProductName);
+        var fanCaps = FanHardwareCapabilities.TryGetVerified(AcerModel.ProductName, AcerModel.EcVersion);
         sb.AppendLine($"Native EC Table: {(fanCaps is { FirmwareTableSupported: true } ? $"Verified ({fanCaps.Model} EC {fanCaps.EcVersion})" : "Not verified for this model (using Software Closed-Loop)")}");
+        var docCaps = FanHardwareCapabilities.TryGetDocumented(AcerModel.ProductName, AcerModel.EcVersion);
+        if (docCaps is not null && !docCaps.FirmwareTableSupported)
+        {
+            sb.AppendLine($"Documented EC:   {docCaps.Model} EC {docCaps.EcVersion} (Read-only profile: WMI gear step={docCaps.DiscreteWmiGearStepPercent}%, kick-zone={docCaps.KickZoneFirstGearTargetRpm} RPM, factory Balanced CPU start/stop={docCaps.FactoryCpuStartTempC}°C/{docCaps.FactoryCpuStopTempC}°C; raw EC writes gated)");
+        }
         sb.AppendLine();
 
         if (snapshot is { IsValid: true } snapData)

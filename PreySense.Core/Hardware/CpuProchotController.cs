@@ -20,7 +20,7 @@ public sealed class CpuProchotController(ICpuDriverBackend backend)
             if (!backend.IsInitialized || !backend.ReadMsr(TemperatureTargetMsr, out ulong raw)) return null;
             int target = (int)((raw >> 16) & 0xFF);
             int offset = (int)((raw & OffsetMask) >> 24);
-            return target is >= 40 and <= 125 && offset < target && (raw & (1UL << 30)) == 0
+            return target is >= 40 and <= 125 && offset < target
                 ? new(offset, target, (raw & LockBit) != 0) : null;
         }
     }
@@ -40,8 +40,6 @@ public sealed class CpuProchotController(ICpuDriverBackend backend)
         if (!backend.ReadMsr(TemperatureTargetMsr, out raw))
         { status = "Could not read PROCHOT settings."; return false; }
         int target = (int)((raw >> 16) & 0xFF);
-        if ((raw & (1UL << 30)) != 0)
-        { status = "PROCHOT offset must be between 0 and 63°C."; return false; }
         if (target is < 40 or > 125 || offset >= target)
         { status = "PROCHOT offset is too high for this CPU."; return false; }
         if ((raw & LockBit) != 0 && (int)((raw & OffsetMask) >> 24) != offset)

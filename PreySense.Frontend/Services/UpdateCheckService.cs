@@ -15,15 +15,20 @@ namespace PreySense.Frontend.Services
         private const string LatestReleaseApi = "https://api.github.com/repos/Baran-sys/PreySense/releases/latest";
         private const string ReleasesUrl = "https://github.com/Baran-sys/PreySense/releases";
 
+        private static readonly HttpClient SharedHttpClient = CreateHttpClient();
+
+        private static HttpClient CreateHttpClient()
+        {
+            var client = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("PreySense");
+            return client;
+        }
+
         public static async Task CheckForUpdatesAsync(bool isManualCheck = false)
         {
             try
             {
-                using var client = new HttpClient();
-                client.DefaultRequestHeaders.UserAgent.ParseAdd("PreySense");
-                client.Timeout = TimeSpan.FromSeconds(8);
-
-                string json = await client.GetStringAsync(LatestReleaseApi);
+                string json = await SharedHttpClient.GetStringAsync(LatestReleaseApi);
                 using var doc = JsonDocument.Parse(json);
                 if (!doc.RootElement.TryGetProperty("tag_name", out var tagProperty))
                 {
@@ -38,7 +43,8 @@ namespace PreySense.Frontend.Services
                     return;
                 }
 
-                if (!Version.TryParse(latestTag.TrimStart('v', 'V'), out Version? latest) ||
+                string normalizedTag = latestTag.TrimStart('v', 'V').Split('-', '+')[0];
+                if (!Version.TryParse(normalizedTag, out Version? latest) ||
                     !Version.TryParse(CurrentVersion, out Version? current) ||
                     latest <= current)
                 {
@@ -62,11 +68,11 @@ namespace PreySense.Frontend.Services
                     var dialog = new Views.CustomModalDialog
                     {
                         Owner = mw,
-                        Title = "PreySense — Update Available",
-                        HeaderSubtitle = " — Update Available",
+                        Title = $"PreySense — {LocalizationService.Translate("Update Available")}",
+                        HeaderSubtitle = $" — {LocalizationService.Translate("Update Available")}",
                         Message = LocalizationService.Format("Version {0} of PreySense is available.", latestTag),
-                        ConfirmText = "Download",
-                        CancelText = "Later",
+                        ConfirmText = LocalizationService.Translate("Download"),
+                        CancelText = LocalizationService.Translate("Later"),
                         ShowCancelButton = true
                     };
 

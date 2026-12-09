@@ -46,11 +46,9 @@ namespace PreySense.Mode
                 return false;
             }
 
-            if (!backend.TryReadMchbar(out ulong mchbar))
-            {
-                LastCpuPowerLimitStatus = "Cannot discover the supported CPU MCHBAR; nothing was written.";
-                return false;
-            }
+            // Allow MSR-only fallback (mchbar == 0) if MCHBAR cannot be discovered;
+            // ExecuteCombinedTransaction will enforce MMIO only when strictly needed.
+            backend.TryReadMchbar(out ulong mchbar);
             var result = driverController.ExecuteCombinedTransaction(mchbar, pl1Watts, pl2Watts, pl2Enable, tauSeconds, staticPl1FloorWatts, staticPl2FloorWatts, restoreMsrToStaticFloor);
             LastCpuPowerLimitStatus = result.Status;
             AppLogger.Log(LastCpuPowerLimitStatus);

@@ -618,6 +618,10 @@ namespace PreySense.Gpu
         public System.Collections.Generic.List<GpuProcessInfo> GetGpuProcesses()
         {
             var list = new System.Collections.Generic.List<GpuProcessInfo>();
+            // Do not wake a D3cold sleeping dGPU just to enumerate processes; an asleep GPU has no active user clients.
+            if (PreySense.Helpers.DeviceHelper.GetDisplayDevicePowerState("VEN_10DE") != 1)
+                return list;
+
             int currentPid = Process.GetCurrentProcess().Id;
 
             // Prefer NvAPI — same source KillGPUApps / HasUserGpuClient use. NVML's

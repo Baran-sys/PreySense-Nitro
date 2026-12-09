@@ -43,6 +43,18 @@ namespace PreySense.Frontend.ViewModels
         public bool IsEcoActive => ActivePowerMode == 6;
         public bool IsQuietActive => ActivePowerMode == 0;
         public bool IsBalancedActive => ActivePowerMode == 1;
+        public bool IsTurboSupported
+        {
+            get
+            {
+                var modes = _hw.GetSupportedPowerModes();
+                for (int i = 0; i < modes.Count; i++)
+                {
+                    if (modes[i] == 5) return true;
+                }
+                return false;
+            }
+        }
         public bool IsPerformActive => ActivePowerMode == 4;
         public bool IsTurboActive => ActivePowerMode == 5;
         public bool IsEcoOrQuietActive => IsAcConnected ? IsQuietActive : (IsEcoActive || IsQuietActive);

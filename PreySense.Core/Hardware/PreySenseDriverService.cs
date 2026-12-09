@@ -90,17 +90,18 @@ public class PreySenseDriverService : IPreySenseDriverService
             if (_disposed)
                 throw new ObjectDisposedException(nameof(PreySenseDriverService));
 
+            EnsureInstanceRegistration();
+
             if (_deviceOps.IsServiceRunning(_serviceName, out _))
             {
                 if (_serviceOwnership == DriverServiceOwnership.Unknown)
                 {
-                    _serviceOwnership = DriverServiceOwnership.ExternalAttached;
+                    _serviceOwnership = _hasInstanceOwnership
+                        ? DriverServiceOwnership.PreySenseOwned
+                        : DriverServiceOwnership.ExternalAttached;
                 }
                 return true;
             }
-
-
-            EnsureInstanceRegistration();
 
             if (!_extractor.EnsureDriverExtracted(out string? extractedPath, out string? extractError))
             {
@@ -122,6 +123,7 @@ public class PreySenseDriverService : IPreySenseDriverService
                 if (!string.IsNullOrWhiteSpace(registeredPath) &&
                     !string.Equals(registeredPath, extractedPath, StringComparison.OrdinalIgnoreCase))
                 {
+                    _deviceOps.TryStopService(_serviceName, out _);
                     _deviceOps.TryDeleteService(_serviceName, out _);
                     if (!_deviceOps.TryCreateService(_serviceName, DefaultDisplayName, extractedPath!, out string? recreateError))
                     {

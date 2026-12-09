@@ -6,6 +6,8 @@ internal static partial class UiText
     {
         AddLightingDirections();
         AddLightingSettings();
+        AddNitroFanControls();
+        AddPawnIoSetup();
         Add(Chinese, "游戏", "游戏模式", "添加游戏", "移除", "电源配置", "选择游戏可执行文件",
             "为每款游戏选择已保存的电源配置。游戏获得焦点时应用，退出时恢复。");
         Add(Hindi, "गेम", "गेम मोड", "गेम जोड़ें", "हटाएँ", "पावर प्रोफ़ाइल", "गेम की निष्पादन योग्य फ़ाइल चुनें",
@@ -32,5 +34,6 @@ internal static partial class UiText
         table["Remove"] = remove;
         table["Power Profile"] = profile;
         table["Select a game executable"] = executable;
+        table["Choose a saved power profile for each game. Applied when focused and restored on exit."] = hint;
     }
 }

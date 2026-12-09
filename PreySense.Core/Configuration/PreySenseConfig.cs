@@ -359,11 +359,13 @@ namespace PreySense.Core.Configuration
             TauSeconds = source.TauSeconds;
             CpuBoostMode = source.CpuBoostMode;
             CpuBoost = source.CpuBoost;
+            ApplyCpuBoost = source.ApplyCpuBoost;
             ApplyGpuLimits = source.ApplyGpuLimits;
             GpuDeltaWatts = source.GpuDeltaWatts;
             GpuDynamicBoostWatts = source.GpuDynamicBoostWatts;
             PlatformPowerOffsetWatts = source.PlatformPowerOffsetWatts;
             GpuWatts = source.GpuWatts;
+            GpuRuntimeLimitWatts = source.GpuRuntimeLimitWatts;
             GpuCoreClockOffsetMhz = source.GpuCoreClockOffsetMhz;
             GpuMemoryClockOffsetMhz = source.GpuMemoryClockOffsetMhz;
             ApplyGpuClockOffsets = source.ApplyGpuClockOffsets;
@@ -377,11 +379,58 @@ namespace PreySense.Core.Configuration
     {
         public string FirmwareFanModeOverride { get; set; } = "Auto";
         public FanCalibrationData? Calibration { get; set; }
+        public DirectEcVerificationRecord? DirectEcVerification { get; set; }
         public ModeFanCurveConfig Quiet { get; set; } = ModeFanCurveConfig.CreateDefaultQuiet();
         public ModeFanCurveConfig Eco { get; set; } = ModeFanCurveConfig.CreateDefaultEco();
         public ModeFanCurveConfig Balanced { get; set; } = ModeFanCurveConfig.CreateDefaultBalanced();
         public ModeFanCurveConfig Performance { get; set; } = ModeFanCurveConfig.CreateDefaultPerformance();
         public ModeFanCurveConfig Turbo { get; set; } = ModeFanCurveConfig.CreateDefaultTurbo();
+    }
+
+    /// <summary>
+    /// Hardware- and firmware-fingerprint-bound verification record for Compal Direct-EC PWM control.
+    /// Automatically invalidates if the laptop's model, baseboard, BIOS version, EC version, or DSDT MMIO base changes.
+    /// </summary>
+    public sealed class DirectEcVerificationRecord
+    {
+        public string ProfileId { get; set; } = string.Empty;
+        public string ModelName { get; set; } = string.Empty;
+        public string BaseBoardProduct { get; set; } = string.Empty;
+        public string BiosVersion { get; set; } = string.Empty;
+        public string EcVersion { get; set; } = string.Empty;
+        public ulong MmioBase { get; set; }
+        public byte MaxDirectLevel { get; set; }
+        public bool ZeroRpmVerified { get; set; }
+        public DateTime VerifiedAtUtc { get; set; }
+
+        public bool Matches(
+            string? modelName,
+            string? baseBoardProduct,
+            string? biosVersion,
+            string? ecVersion,
+            ulong mmioBase,
+            string profileId)
+        {
+            if (string.IsNullOrWhiteSpace(ProfileId)
+                || string.IsNullOrWhiteSpace(ModelName)
+                || string.IsNullOrWhiteSpace(EcVersion)
+                || MmioBase == 0)
+            {
+                return false;
+            }
+
+            if (!string.Equals(ProfileId, profileId, StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (!string.Equals(ModelName.Trim(), (modelName ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (!string.Equals(BaseBoardProduct.Trim(), (baseBoardProduct ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (!string.Equals(BiosVersion.Trim(), (biosVersion ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (!string.Equals(EcVersion.Trim(), (ecVersion ?? string.Empty).Trim(), StringComparison.Ordinal))
+                return false;
+            return MmioBase == mmioBase;
+        }
     }
 
     /// <summary>Persisted fan stage: separate CPU/GPU trip °C and duties. No fall/RPM fields.</summary>
@@ -454,6 +503,9 @@ namespace PreySense.Core.Configuration
         /// <summary>Temperature hysteresis deadband in Celsius (0-5C).</summary>
         public int HysteresisCelsius { get; set; } = 2;
 
+        /// <summary>Separate idle Start/Stop hysteresis (°C below first active curve knee before returning to silent idle/0 RPM; 0 = inherit Hysteresis).</summary>
+        public int IdleStopHysteresisCelsius { get; set; } = 0;
+
         /// <summary>Minimum physical RPM floor before zero-RPM or EC Auto cutoff.</summary>
         public int MinRpmFloor { get; set; } = 1800;
 
@@ -462,6 +514,13 @@ namespace PreySense.Core.Configuration
 
         /// <summary>Whether Performance/Turbo modes may switch to Quiet EC Auto when both CPU and GPU are idle below the minimum RPM floor.</summary>
         public bool SafeQuietIdleBase { get; set; } = true;
+
+        /// <summary>Opt-in true 0 RPM silent idle on Nitro/Predator hardware where calibration verified Manual 0% stops fans.</summary>
+        public bool AllowZeroRpmSilentIdle { get; set; } = false;
+        /// <summary>Opt-in 80-step Direct-EC PWM control on verified Compal AN515-58 EC 2.12 hardware (bypasses WMI 10% gears &amp; kick-zone).</summary>
+        public bool UseDirectEcFanControl { get; set; } = false;
+        /// <summary>Opt-in asymmetric acoustic cross-cooling for shared-heatpipe laptops.</summary>
+        public bool AcousticFanBalancing { get; set; } = false;
 
         /// <summary>RPM-native CPU fan curve points.</summary>
         public List<FanCurvePoint>? Cpu { get; set; }
@@ -504,10 +563,15 @@ namespace PreySense.Core.Configuration
             ControlMode = (int)profile.ControlMode,
             RampUpSeconds = profile.RampUpSeconds,
             RampDownSeconds = profile.RampDownSeconds,
+            CooldownDwellSeconds = profile.CooldownDwellSeconds,
             HysteresisCelsius = profile.HysteresisCelsius,
+            IdleStopHysteresisCelsius = profile.IdleStopHysteresisCelsius,
             MinRpmFloor = profile.MinRpmFloor,
             UseEcAutoBelowMin = profile.UseEcAutoBelowMin,
             SafeQuietIdleBase = profile.SafeQuietIdleBase,
+            AllowZeroRpmSilentIdle = profile.AllowZeroRpmSilentIdle,
+            UseDirectEcFanControl = profile.UseDirectEcFanControl,
+            AcousticFanBalancing = profile.AcousticFanBalancing,
             Cpu = profile.CpuPoints.Select(p => p.Copy()).ToList(),
             Gpu = profile.GpuPoints.Select(p => p.Copy()).ToList(),
             Stages = null

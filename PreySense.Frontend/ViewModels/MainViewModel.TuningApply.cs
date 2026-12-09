@@ -138,9 +138,10 @@ public partial class MainViewModel
             if (backend == null || cpu == null)
                 return new(false, "CPU power limits require an active Intel kernel driver.");
 
-            ulong mchbar = 0;
-            if (!backend.TryReadMchbar(out mchbar))
-                return new(false, "Could not find CPU power registers.");
+            // Allow MSR-only fallback (mchbar == 0) when MCHBAR discovery fails on unsupported
+            // host bridges or alongside other tuning tools; ExecuteCombinedTransaction will still
+            // fail safely if MMIO is strictly required (e.g. below static floor).
+            backend.TryReadMchbar(out ulong mchbar);
 
             // EC transitions reload CPU limits, so CPU registers must be written last.
             var tuning = TuningStore.GetCurrent().Tuning;

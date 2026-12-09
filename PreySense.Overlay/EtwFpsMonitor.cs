@@ -189,6 +189,7 @@ namespace PreySense.Overlay
         private long _traceHandle;
 
         private readonly object _sessionGate = new();
+        private readonly object _frameLock = new();
         private bool _stopped;
         private volatile int _targetPid;  // written by overlay timer thread, read by ETW callback thread
         private int _lastTargetPid;       // detects PID switches so the window can be reset
@@ -384,6 +385,12 @@ namespace PreySense.Overlay
             if (_traceHandle == 0 || _traceHandle == -1)
             {
                 AppLogger.Log($"EtwFpsMonitor: Invalid trace handle. Aborting ProcessTrace.");
+                if (_sessionHandle != 0)
+                {
+                    var stopProps = BuildSessionProperties();
+                    StopTrace(_sessionHandle, SessionName, ref stopProps);
+                    _sessionHandle = 0;
+                }
                 return;
             }
 
@@ -447,52 +454,58 @@ namespace PreySense.Overlay
                 }
             }
 
-            if (isDxgiPresent)
-                _dxgiActiveForCurrentPid = true;
-            else if (_dxgiActiveForCurrentPid)
-                return;
-
-            if (targetPid != _lastTargetPid)
+            lock (_frameLock)
             {
-                _lastTargetPid = targetPid;
-                _frameHead = 0;
-                _framesFilled = 0;
-                _dxgiActiveForCurrentPid = false;
-                return;
-            }
+                if (isDxgiPresent)
+                    _dxgiActiveForCurrentPid = true;
+                else if (_dxgiActiveForCurrentPid)
+                    return;
 
-            _frameTimes[_frameHead] = record.EventHeader.TimeStamp;
-            _frameHead = (_frameHead + 1) % RollingWindowSize;
-            if (_framesFilled < RollingWindowSize) _framesFilled++;
+                if (targetPid != _lastTargetPid)
+                {
+                    _lastTargetPid = targetPid;
+                    _frameHead = 0;
+                    _framesFilled = 0;
+                    _dxgiActiveForCurrentPid = false;
+                    return;
+                }
+
+                _frameTimes[_frameHead] = record.EventHeader.TimeStamp;
+                _frameHead = (_frameHead + 1) % RollingWindowSize;
+                if (_framesFilled < RollingWindowSize) _framesFilled++;
+            }
 
             if (FpsDiagLogging) LogFpsDiagnostics(record.EventHeader.TimeStamp);
         }
 
         public double SampleFps()
         {
-            int filled = _framesFilled;
-            if (filled < 2) return double.NaN;
-
-            long freq = Stopwatch.Frequency;
-            int head = _frameHead;
-            long newest = _frameTimes[(head - 1 + RollingWindowSize) % RollingWindowSize];
-
-            if (Stopwatch.GetTimestamp() - newest > MaxSampleAgeSeconds * freq) return double.NaN;
-
-            long cutoff = newest - freq;
-            int count = 1;
-            long oldest = newest;
-            for (int i = 2; i <= filled; i++)
+            lock (_frameLock)
             {
-                long t = _frameTimes[(head - i + RollingWindowSize) % RollingWindowSize];
-                if (t < cutoff) break;
-                oldest = t;
-                count++;
-            }
+                int filled = _framesFilled;
+                if (filled < 2) return double.NaN;
 
-            double elapsed = (double)(newest - oldest) / freq;
-            if (elapsed <= 0) return double.NaN;
-            return (count - 1) / elapsed;
+                long freq = Stopwatch.Frequency;
+                int head = _frameHead;
+                long newest = _frameTimes[(head - 1 + RollingWindowSize) % RollingWindowSize];
+
+                if (Stopwatch.GetTimestamp() - newest > MaxSampleAgeSeconds * freq) return double.NaN;
+
+                long cutoff = newest - freq;
+                int count = 1;
+                long oldest = newest;
+                for (int i = 2; i <= filled; i++)
+                {
+                    long t = _frameTimes[(head - i + RollingWindowSize) % RollingWindowSize];
+                    if (t < cutoff) break;
+                    oldest = t;
+                    count++;
+                }
+
+                double elapsed = (double)(newest - oldest) / freq;
+                if (elapsed <= 0) return double.NaN;
+                return (count - 1) / elapsed;
+            }
         }
 
         private void LogFpsDiagnostics(long presentTick)

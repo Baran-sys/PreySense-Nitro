@@ -17,9 +17,17 @@ public sealed class FanCurveProfile
     public int RampDownSeconds { get; set; } = 4;
     public int CooldownDwellSeconds { get; set; } = 3;
     public int HysteresisCelsius { get; set; } = 2;
+    /// <summary>Dedicated deadband (°C below first active curve knee) before returning to silent idle / 0 RPM. 0 inherits HysteresisCelsius.</summary>
+    public int IdleStopHysteresisCelsius { get; set; } = 0;
     public int MinRpmFloor { get; set; } = 1800;
     public bool UseEcAutoBelowMin { get; set; } = true;
     public bool SafeQuietIdleBase { get; set; } = true;
+    /// <summary>Opt-in true 0 RPM silent idle when calibration confirmed Manual 0% stops fans.</summary>
+    public bool AllowZeroRpmSilentIdle { get; set; } = false;
+    /// <summary>Opt-in 80-step Direct-EC PWM control on verified Compal AN515-58 EC 2.12 hardware.</summary>
+    public bool UseDirectEcFanControl { get; set; } = false;
+    /// <summary>Opt-in asymmetric acoustic cross-cooling that raises the slower fan to help cool shared heatpipes and trims peak fan noise while preserving a beat-frequency RPM offset and thermal safety lock.</summary>
+    public bool AcousticFanBalancing { get; set; } = false;
     public FanStage[] Stages { get; set; } = DefaultStages(1);
     public List<FanCurvePoint> CpuPoints { get; set; } = new();
     public List<FanCurvePoint> GpuPoints { get; set; } = new();
@@ -44,9 +52,13 @@ public sealed class FanCurveProfile
             RampDownSeconds = 4,
             CooldownDwellSeconds = 3,
             HysteresisCelsius = 2,
+            IdleStopHysteresisCelsius = 0,
             MinRpmFloor = 1800,
             UseEcAutoBelowMin = true,
             SafeQuietIdleBase = true,
+            AllowZeroRpmSilentIdle = false,
+            UseDirectEcFanControl = false,
+            AcousticFanBalancing = false,
             Stages = stages,
             CpuPoints = cpuPoints,
             GpuPoints = gpuPoints
@@ -60,9 +72,13 @@ public sealed class FanCurveProfile
         RampDownSeconds = RampDownSeconds,
         CooldownDwellSeconds = CooldownDwellSeconds,
         HysteresisCelsius = HysteresisCelsius,
+        IdleStopHysteresisCelsius = IdleStopHysteresisCelsius,
         MinRpmFloor = MinRpmFloor,
         UseEcAutoBelowMin = UseEcAutoBelowMin,
         SafeQuietIdleBase = SafeQuietIdleBase,
+        AllowZeroRpmSilentIdle = AllowZeroRpmSilentIdle,
+        UseDirectEcFanControl = UseDirectEcFanControl,
+        AcousticFanBalancing = AcousticFanBalancing,
         Stages = Clone(Stages),
         CpuPoints = CpuPoints?.Select(p => p.Copy()).ToList() ?? new(),
         GpuPoints = GpuPoints?.Select(p => p.Copy()).ToList() ?? new()
@@ -76,6 +92,7 @@ public sealed class FanCurveProfile
         RampDownSeconds = Math.Clamp(RampDownSeconds, 0, 10);
         CooldownDwellSeconds = Math.Clamp(CooldownDwellSeconds, 0, 10);
         HysteresisCelsius = Math.Clamp(HysteresisCelsius, 0, 5);
+        IdleStopHysteresisCelsius = Math.Clamp(IdleStopHysteresisCelsius, 0, 15);
         MinRpmFloor = Math.Clamp(MinRpmFloor, 0, 4000);
         if (!Enum.IsDefined(ControlMode)) ControlMode = FanControlMode.Auto;
         Stages = NormalizeStages(Stages, mode);
@@ -455,6 +472,122 @@ public sealed class FanCurveProfile
         S(127, 127, 127, 127, 5500, 5500),
         S(127, 127, 127, 127, 6400, 6400),
     ];
+
+    // Offline-decoded Acer Nitro AN515-58 (Compal IH50A EC 2.12) ROM thermal tables:
+    // Quiet: CPU 0x498D / GPU 0x43ED, Balanced: CPU 0x4A7D / GPU 0x44DD, Performance: CPU 0x4B6D / GPU 0x45CD.
+    private static readonly FanStage[] NitroAn51558QuietEco =
+    [
+        S(45, 0, 45, 0, 0, 0),
+        S(55, 35, 55, 35, 1800, 1800),
+        S(60, 40, 58, 40, 2000, 2000),
+        S(65, 45, 62, 45, 2200, 2200),
+        S(70, 52, 65, 50, 2400, 2400),
+        S(75, 63, 69, 55, 2500, 2500),
+        S(85, 73, 75, 60, 2700, 2700),
+        S(93, 78, 93, 65, 3200, 2700),
+        S(98, 83, 98, 75, 3200, 3200),
+        S(127, 86, 127, 80, 3200, 3200),
+        S(127, 127, 127, 127, 3200, 3200),
+        S(127, 127, 127, 127, 7300, 7500),
+    ];
+
+    private static readonly FanStage[] NitroAn51558Balanced =
+    [
+        S(45, 0, 45, 0, 0, 0),
+        S(55, 32, 55, 35, 1800, 1800),
+        S(60, 40, 60, 40, 2000, 2000),
+        S(65, 45, 65, 45, 2200, 2200),
+        S(70, 50, 70, 50, 2400, 2400),
+        S(75, 55, 75, 55, 2500, 2500),
+        S(82, 60, 82, 60, 2700, 2500),
+        S(86, 65, 86, 65, 3200, 2700),
+        S(90, 75, 90, 75, 3600, 3200),
+        S(127, 80, 127, 80, 3900, 3600),
+        S(127, 127, 127, 127, 3900, 3600),
+        S(127, 127, 127, 127, 7300, 7500),
+    ];
+
+    private static readonly FanStage[] NitroAn51558Performance =
+    [
+        S(45, 0, 45, 0, 0, 0),
+        S(55, 35, 55, 35, 3200, 3200),
+        S(60, 40, 60, 40, 3600, 3600),
+        S(65, 43, 65, 45, 3900, 3900),
+        S(70, 45, 70, 50, 4400, 4400),
+        S(75, 52, 75, 55, 4900, 4900),
+        S(85, 60, 85, 60, 5800, 5800),
+        S(93, 65, 93, 65, 5800, 5800),
+        S(97, 75, 97, 75, 7300, 7300),
+        S(127, 80, 127, 80, 7300, 7500),
+        S(127, 127, 127, 127, 7300, 7500),
+        S(127, 127, 127, 127, 7300, 7500),
+    ];
+
+    /// <summary>
+    /// Returns the offline-decoded factory EC stage table matching the detected laptop model
+    /// (Nitro AN515-58 EC 2.12 when matched; verified Predator ZBJ-KQ EC 1.08 otherwise).
+    /// </summary>
+    public static FanStage[] FactoryReferenceStages(byte mode, string? modelName)
+    {
+        if (!string.IsNullOrWhiteSpace(modelName)
+            && modelName.Contains("AN515-58", StringComparison.OrdinalIgnoreCase))
+        {
+            return mode switch
+            {
+                4 or 5 => Clone(NitroAn51558Performance),
+                0 or 6 => Clone(NitroAn51558QuietEco),
+                _ => Clone(NitroAn51558Balanced)
+            };
+        }
+
+        return DefaultStages(mode);
+    }
+
+    /// <summary>
+    /// Builds reference (Temperatures, Duties, LeadInDuty) arrays for drawing the dashed factory
+    /// EC baseline overlay behind the user's editable fan curve.
+    /// </summary>
+    public static (int[] Temperatures, int[] Duties, int LeadInDuty) BuildFactoryReferenceGraph(
+        byte mode,
+        bool gpu,
+        string? modelName,
+        FanCalibrationData? calibration = null)
+    {
+        var stages = FactoryReferenceStages(mode, modelName);
+        var temps = new List<int>(StageCount);
+        var duties = new List<int>(StageCount);
+        int leadInRpm = stages.Length > 0 ? (gpu ? stages[0].GpuTargetRpm : stages[0].CpuTargetRpm) : 0;
+
+        if (calibration != null)
+        {
+            var (modeCpuRpm, modeGpuRpm) = calibration.GetIdleAutoRpms(mode);
+            int measuredIdle = gpu ? modeGpuRpm : modeCpuRpm;
+            if (measuredIdle > 0)
+                leadInRpm = Math.Max(leadInRpm, measuredIdle);
+        }
+
+        int leadInDuty = leadInRpm > 0 ? ConvertRpmToDuty(leadInRpm, gpu, calibration) : 0;
+
+        for (int i = 1; i < stages.Length; i++)
+        {
+            if (!stages[i - 1].HasActiveRise(gpu))
+                break;
+
+            int entryC = Math.Clamp(stages[i - 1].RiseCelsius(gpu), 30, 110);
+            if (temps.Count > 0 && entryC <= temps[^1])
+                entryC = Math.Min(110, temps[^1] + 1);
+
+            int rpm = gpu ? stages[i].GpuTargetRpm : stages[i].CpuTargetRpm;
+            int duty = ConvertRpmToDuty(rpm, gpu, calibration);
+            if (duties.Count > 0 && duty < duties[^1])
+                duty = duties[^1];
+
+            temps.Add(entryC);
+            duties.Add(Math.Clamp(duty, 0, 100));
+        }
+
+        return (temps.ToArray(), duties.ToArray(), Math.Clamp(leadInDuty, 0, 100));
+    }
 }
 
 public static class FanCurveStorage
@@ -481,9 +614,13 @@ public static class FanCurveStorage
             profile.RampDownSeconds = Math.Clamp(fanMode.RampDownSeconds, 0, 10);
             profile.CooldownDwellSeconds = Math.Clamp(fanMode.CooldownDwellSeconds, 0, 10);
             profile.HysteresisCelsius = Math.Clamp(fanMode.HysteresisCelsius, 0, 5);
+            profile.IdleStopHysteresisCelsius = Math.Clamp(fanMode.IdleStopHysteresisCelsius, 0, 15);
             profile.MinRpmFloor = Math.Clamp(fanMode.MinRpmFloor, 0, 4000);
             profile.UseEcAutoBelowMin = fanMode.UseEcAutoBelowMin;
             profile.SafeQuietIdleBase = fanMode.SafeQuietIdleBase;
+            profile.AllowZeroRpmSilentIdle = fanMode.AllowZeroRpmSilentIdle;
+            profile.UseDirectEcFanControl = fanMode.UseDirectEcFanControl;
+            profile.AcousticFanBalancing = fanMode.AcousticFanBalancing;
 
             bool hasRpmPoints = (fanMode.Cpu is { Count: > 0 }) || (fanMode.Gpu is { Count: > 0 });
             if (hasRpmPoints)
@@ -539,9 +676,13 @@ public static class FanCurveStorage
                 fanMode.RampDownSeconds = saved.RampDownSeconds;
                 fanMode.CooldownDwellSeconds = saved.CooldownDwellSeconds;
                 fanMode.HysteresisCelsius = saved.HysteresisCelsius;
+                fanMode.IdleStopHysteresisCelsius = saved.IdleStopHysteresisCelsius;
                 fanMode.MinRpmFloor = saved.MinRpmFloor;
                 fanMode.UseEcAutoBelowMin = saved.UseEcAutoBelowMin;
                 fanMode.SafeQuietIdleBase = saved.SafeQuietIdleBase;
+                fanMode.AllowZeroRpmSilentIdle = saved.AllowZeroRpmSilentIdle;
+                fanMode.UseDirectEcFanControl = saved.UseDirectEcFanControl;
+                fanMode.AcousticFanBalancing = saved.AcousticFanBalancing;
                 fanMode.Cpu = saved.CpuPoints.Select(p => p.Copy()).ToList();
                 fanMode.Gpu = saved.GpuPoints.Select(p => p.Copy()).ToList();
                 fanMode.Stages = null;

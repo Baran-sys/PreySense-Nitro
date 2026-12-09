@@ -12,7 +12,8 @@ namespace PreySense.Core.Hardware;
 /// </summary>
 public sealed unsafe class PawnIoModule : IDisposable
 {
-    private static readonly Lazy<Library?> Shared = new(Library.TryLoad);
+    private static readonly object LibraryGate = new();
+    private static Library? _sharedLibrary;
 
     private readonly Library _library;
     private nint _handle;
@@ -23,12 +24,24 @@ public sealed unsafe class PawnIoModule : IDisposable
         _handle = handle;
     }
 
-    public static bool IsLibraryAvailable => Shared.Value is not null;
+    private static Library? GetOrLoadLibrary()
+    {
+        lock (LibraryGate)
+        {
+            _sharedLibrary ??= Library.TryLoad();
+            return _sharedLibrary;
+        }
+    }
+
+    public static bool IsLibraryAvailable => GetOrLoadLibrary() is not null;
+
+    /// <summary>Re-probes PawnIOLib.dll after a runtime installation of PawnIO.</summary>
+    public static bool RefreshAvailability() => GetOrLoadLibrary() is not null;
 
     public static PawnIoModule? TryOpen(string moduleName, out string? error)
     {
         error = null;
-        if (Shared.Value is not { } library)
+        if (GetOrLoadLibrary() is not { } library)
         {
             error = "PawnIO is not installed.";
             return null;
@@ -82,6 +95,28 @@ public sealed unsafe class PawnIoModule : IDisposable
             hr = _library.Execute(_handle, fn, &argument, 1, &output, 1, &written);
 
         return hr >= 0 && written == 1 ? output : null;
+    }
+
+    /// <summary>Executes a 2-argument write IOCTL (e.g. ioctl_write_msr: in[0]=msr, in[1]=value, out_size=0).</summary>
+    public bool CallWrite(string function, ulong arg0, ulong arg1)
+    {
+        if (_handle == 0)
+            return false;
+
+        Span<byte> name = stackalloc byte[function.Length + 1];
+        Encoding.ASCII.GetBytes(function, name);
+        name[^1] = 0;
+
+        ulong* args = stackalloc ulong[2];
+        args[0] = arg0;
+        args[1] = arg1;
+
+        nuint written = 0;
+        int hr;
+        fixed (byte* fn = name)
+            hr = _library.Execute(_handle, fn, args, 2, null, 0, &written);
+
+        return hr >= 0;
     }
 
     public void Dispose()

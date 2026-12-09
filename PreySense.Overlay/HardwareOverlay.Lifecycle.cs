@@ -16,13 +16,18 @@ public partial class HardwareOverlay
         ResetFpsDisplayState();
         var fps = new EtwFpsMonitor();
         _fps = fps;
-        _ = Task.Run(() =>
+        var thread = new System.Threading.Thread(() =>
         {
             if (!_active || !ReferenceEquals(_fps, fps)) return;
             fps.Start();
             if (!_active || !ReferenceEquals(_fps, fps)) { fps.Dispose(); return; }
             _foregroundEvents?.Refresh(); // Start resets TargetPid; reapply the current target once ready.
-        });
+        })
+        {
+            IsBackground = true,
+            Name = "PreySense_EtwFps"
+        };
+        thread.Start();
     }
 
     private void OnDisplaySettingsChanged(object? sender, EventArgs e)
