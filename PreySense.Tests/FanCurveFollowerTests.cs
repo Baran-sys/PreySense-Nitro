@@ -1480,12 +1480,25 @@ public class FanCurveFollowerTests
     public void AcousticFanBalancing_PreservesSilentIdleOnLightLoad()
     {
         var (cpu, gpu) = FanCurveFollower.ApplyAcousticFanBalancing(
-            rawCpuRpm: 2600, rawGpuRpm: 0,
+            rawCpuRpm: 2400, rawGpuRpm: 0,
             cpuTemp: 62, gpuTemp: 40,
             minCpuRpm: 1800, maxCpuRpm: 6000,
             minGpuRpm: 1800, maxGpuRpm: 6000);
 
-        Assert.AreEqual(2600, Math.Round(cpu));
-        Assert.AreEqual(0, Math.Round(gpu), "Idle GPU fan should stay at 0 RPM when CPU is below 3200 RPM.");
+        Assert.AreEqual(2400, Math.Round(cpu));
+        Assert.AreEqual(0, Math.Round(gpu), "Idle GPU fan should stay at 0 RPM when CPU is below 2600 RPM.");
+    }
+
+    [TestMethod]
+    public void AcousticFanBalancing_WakesZeroRpmGpuWhenCpuSpinsHard()
+    {
+        var (cpu, gpu) = FanCurveFollower.ApplyAcousticFanBalancing(
+            rawCpuRpm: 4000, rawGpuRpm: 0,
+            cpuTemp: 75, gpuTemp: 45,
+            minCpuRpm: 1800, maxCpuRpm: 6000,
+            minGpuRpm: 1800, maxGpuRpm: 6000);
+
+        Assert.AreEqual(3120, Math.Round(gpu), "0 RPM GPU fan should wake to 78% of 4000 RPM CPU fan.");
+        Assert.AreEqual(3650, Math.Round(cpu), "CPU fan should gently trim by capped 350 RPM when safe (<88°C).");
     }
 }

@@ -68,34 +68,14 @@
                             Minimum="0" Maximum="10" SmallChange="1" LargeChange="1" TickFrequency="1"
                             IsSnapToTickEnabled="True" Value="4" ValueText="4 s"
                             ValueChanged="CurveSlider_ValueChanged" Margin="0,0,0,2"/>
-                        <controls:SettingSliderRow x:Name="CooldownDwellRow" Title="Cooldown Dwell"
-                            ToolTip="Hold current fan speed for this many seconds before ramping down after temperatures drop, eliminating revving during burst loads."
-                            Minimum="0" Maximum="10" SmallChange="1" LargeChange="1" TickFrequency="1"
-                            IsSnapToTickEnabled="True" Value="3" ValueText="3 s"
-                            ValueChanged="CurveSlider_ValueChanged" Margin="0,0,0,2"/>
                         <controls:SettingSliderRow x:Name="HysteresisRow" Title="Hysteresis"
                             ToolTip="Temperature buffer (°C) that must drop before lowering fan speed, stopping rapid revving at threshold boundaries."
                             Minimum="0" Maximum="5" SmallChange="1" LargeChange="1" TickFrequency="1"
                             IsSnapToTickEnabled="True" Value="2" ValueText="2 °C"
-                            ValueChanged="CurveSlider_ValueChanged" Margin="0,0,0,2"/>
-                        <controls:SettingSliderRow x:Name="IdleStopHysteresisRow" Title="Idle Stop Hysteresis"
-                            ToolTip="Separate temperature drop (°C) below the first active curve point before returning to silent idle or 0 RPM (0 = inherit Hysteresis)."
-                            Minimum="0" Maximum="15" SmallChange="1" LargeChange="1" TickFrequency="1"
-                            IsSnapToTickEnabled="True" Value="0" ValueText="Auto"
-                            ValueChanged="CurveSlider_ValueChanged" Margin="0,0,0,2"/>
-                        <controls:SettingValueRow x:Name="MinRpmFloorRow" Title="Min RPM Floor"
-                            ToolTip="Lowest nonzero fan speed allowed when active cooling starts above your idle threshold."
-                            Minimum="1800" Maximum="3000" Unit="RPM" Value="1800"
-                            ValueCommitted="MinRpmFloor_Committed" Margin="0,0,0,2"/>
-                        <controls:SettingSwitchRow x:Name="UseEcAutoBelowMinRow" Title="0 RPM = EC Auto (Silent Idle)"
-                            ToolTip="When curve target is 0 RPM (cool/idle), hand control to silent EC Auto instead of forcing manual stall kicks."
-                            IsChecked="True" Margin="0,0,0,2"/>
-                        <controls:SettingSwitchRow x:Name="SafeQuietIdleBaseRow" Title="Quiet EC Base on Idle (&lt; Min)"
-                            ToolTip="Use the steady Balanced EC base rather than Quiet EC mode during silent idle to avoid 20-second fan pulsing on Nitro/Predator."
-                            IsChecked="True" Margin="0,0,0,2"/>
-                        <controls:SettingSwitchRow x:Name="AllowZeroRpmSilentIdleRow" Title="Allow 0 RPM Silent Idle"
-                            ToolTip="Opt-in true 0 RPM fan stop during cool idle (CPU &lt; 55°C, GPU &lt; 48°C) when calibration confirmed Manual 0% stops fans."
-                            IsChecked="False" Margin="0,0,0,2"/>
+                            ValueChanged="CurveSlider_ValueChanged" Margin="0,0,0,4"/>
+                        <controls:SettingDropdownRow x:Name="IdleBehaviorRow" Title="Idle Fan Behavior"
+                            ToolTip="Choose what fans do when the curve targets 0 RPM: true 0 RPM stop (when supported), silent EC Auto, or minimum manual RPM."
+                            DropdownWidth="175" Margin="0,0,0,2"/>
                         <controls:SettingSwitchRow x:Name="UseDirectEcFanControlRow" Title="Direct EC Smooth Fan Control"
                             ToolTip="Bypass coarse WMI 10% gears and 3000 RPM kick-zone on verified Compal EC laptops with smooth N-step PWM control and automatic thermal/exit safety restore."
                             IsChecked="False" Visibility="Collapsed" Margin="0,0,0,2"/>

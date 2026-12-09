@@ -329,9 +329,8 @@ namespace PreySense.Tests
             Assert.Contains("x:Name=\"RampUpRow\"", xaml);
             Assert.Contains("x:Name=\"RampDownRow\"", xaml);
             Assert.Contains("x:Name=\"HysteresisRow\"", xaml);
-            Assert.Contains("x:Name=\"MinRpmFloorRow\"", xaml);
-            Assert.Contains("x:Name=\"UseEcAutoBelowMinRow\"", xaml);
-            Assert.Contains("x:Name=\"SafeQuietIdleBaseRow\"", xaml);
+            Assert.Contains("x:Name=\"IdleBehaviorRow\"", xaml);
+            Assert.Contains("x:Name=\"AcousticFanBalancingRow\"", xaml);
             Assert.Contains("x:Name=\"ContentScroll\"", xaml);
             Assert.Contains("Grid.Row=\"2\"", xaml);
             Assert.Contains("SystemParameters.WorkArea.Height", codeBehind);

@@ -1704,13 +1704,15 @@ public partial class MainViewModel
         System.Threading.CancellationToken cancellationToken = default,
         IProgress<string>? statusProgress = null)
     {
+        bool restoredDirectEc = false;
         lock (_fanControlGate)
         {
             if (_calibratingFans)
                 return new FanCalibrationResult(false, FanCalibrationStatus.Cancelled, null, "Fan calibration is already running.");
-            if (_directEcOverrideActive)
+            if (_directEcOverrideActive || _hw.IsDirectEcFanControlSupported)
             {
                 _hw.RestoreDirectEcFansToAuto();
+                restoredDirectEc = true;
                 _directEcOverrideActive = false;
                 _sentDirectEcCpuLevel = null;
                 _sentDirectEcGpuLevel = null;
@@ -1718,6 +1720,18 @@ public partial class MainViewModel
             DisengageQuietIdleBaseIfEngaged(_runningFanProfileMode);
             _calibratingFans = true;
             UpdateFanDemand();
+        }
+
+        if (restoredDirectEc)
+        {
+            // Give EC fans a brief window to settle after leaving Direct-EC (e.g. 0 RPM -> Auto)
+            // so Stage 1 WMI↔MMIO RPM cross-check doesn't sample mid-spinup transient deltas.
+            try { await Task.Delay(2500, cancellationToken); }
+            catch (OperationCanceledException)
+            {
+                lock (_fanControlGate) { _calibratingFans = false; }
+                return new FanCalibrationResult(false, FanCalibrationStatus.Cancelled, null, "Fan calibration cancelled.");
+            }
         }
 
         byte originalPowerMode = _hw.TryGetPowerMode(out byte currentMode) && ProfileManager.IsSupportedMode(currentMode)

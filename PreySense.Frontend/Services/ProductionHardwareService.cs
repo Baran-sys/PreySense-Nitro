@@ -276,10 +276,21 @@ namespace PreySense.Frontend.Services
 
         private PreySense.Core.Hardware.CompalDirectEcFanController? TryInitializeDirectEcLocked(bool allowUnverifiedCandidate)
         {
-            var backend = PreySense.Core.Hardware.CpuDriverRuntime.Backend;
-            if (backend is not { IsInitialized: true })
+            // Fast identity gate: never load the optional MMIO driver on non-Compal hardware.
+            var candidate = PreySense.Core.Hardware.CompalDirectEcFanController.FindCandidateProfile(
+                PreySense.Core.Hardware.AcerModel.ProductName,
+                PreySense.Core.Hardware.AcerModel.BaseBoardProduct,
+                PreySense.Core.Hardware.AcerModel.EcVersion);
+            if (candidate is null)
             {
-                _directEcStatus = "Kernel driver is not initialized.";
+                _directEcStatus = "Laptop model/EC is not a verified Compal Direct-EC profile.";
+                return null;
+            }
+
+            var mmioBackend = PreySense.Core.Hardware.CpuDriverRuntime.DirectEcMmioBackend;
+            if (mmioBackend is null)
+            {
+                _directEcStatus = PreySense.Core.Hardware.CpuDriverRuntime.DirectEcMmioStatus;
                 return null;
             }
 
@@ -291,7 +302,7 @@ namespace PreySense.Frontend.Services
             catch { }
 
             var qual = PreySense.Core.Hardware.CompalDirectEcFanController.TryCreate(
-                backend,
+                mmioBackend,
                 PreySense.Core.Hardware.AcerModel.ProductName,
                 PreySense.Core.Hardware.AcerModel.BaseBoardProduct,
                 PreySense.Core.Hardware.AcerModel.EcVersion,
@@ -330,13 +341,13 @@ namespace PreySense.Frontend.Services
             {
                 if (IsDirectEcFanControlSupported)
                     return true;
-                var backend = PreySense.Core.Hardware.CpuDriverRuntime.Backend;
-                if (backend is not { IsInitialized: true })
-                    return false;
-                return PreySense.Core.Hardware.CompalDirectEcFanController.FindCandidateProfile(
+                var candidate = PreySense.Core.Hardware.CompalDirectEcFanController.FindCandidateProfile(
                     PreySense.Core.Hardware.AcerModel.ProductName,
                     PreySense.Core.Hardware.AcerModel.BaseBoardProduct,
-                    PreySense.Core.Hardware.AcerModel.EcVersion) is not null;
+                    PreySense.Core.Hardware.AcerModel.EcVersion);
+                if (candidate is null)
+                    return false;
+                return PreySense.Core.Hardware.CpuDriverRuntime.DirectEcMmioBackend is not null;
             }
         }
 
@@ -395,6 +406,14 @@ namespace PreySense.Frontend.Services
 
             try
             {
+                // If a prior Direct-EC session or EC state left INIT=0, restore EC Auto first so Stage 1 starts clean.
+                if (targetCtrl.TryReadSnapshot(out var preSnap, out _)
+                    && preSnap is { AutoThermalControlEnabled: false })
+                {
+                    targetCtrl.RestoreAuto();
+                    await System.Threading.Tasks.Task.Delay(1500, cancellationToken);
+                }
+
                 var result = await targetCtrl.RunQualificationAsync(
                     readWmiTelemetry: () =>
                     {
@@ -505,6 +524,7 @@ namespace PreySense.Frontend.Services
         }
 
         public bool IsDdsAvailable => NvidiaDdsService.Instance.IsAvailable;
+        public bool IsNvidiaGpuAwake() => DeviceHelper.GetDisplayDevicePowerState("VEN_10DE") == 1;
         public bool IsDdsSupported() => NvidiaDdsService.Instance.IsDdsSupported();
         public DdsStatus? GetDdsStatus() => NvidiaDdsService.Instance.GetStatus();
         public bool HasDdsBlockers() => NvidiaDdsService.Instance.HasBlockingApps();

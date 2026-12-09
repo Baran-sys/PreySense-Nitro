@@ -83,6 +83,7 @@ namespace PreySense.Core.Services
         bool EnableDiscreteGpu() => false;
         void RefreshGpuAdapter() { }
         bool? IsDiscreteGpuDisabled => null;
+        bool IsNvidiaGpuAwake() => true;
         bool IsDdsSupported();
         Gpu.DdsStatus? GetDdsStatus();
         bool HasDdsBlockers();

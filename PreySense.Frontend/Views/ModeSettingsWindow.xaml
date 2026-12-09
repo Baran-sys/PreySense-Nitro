@@ -68,7 +68,6 @@
                                 AutomationProperties.Name="Include PROCHOT offset"/>
                         </Grid>
                     </StackPanel>
-                    <Separator/>
                 </StackPanel>
             </Border>
 

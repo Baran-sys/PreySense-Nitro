@@ -1018,9 +1018,9 @@ public sealed class CompalDirectEcFanController : IDisposable
                 measuredGentleCpuRpm = snapGentle.CpuFanRpm;
                 measuredGentleGpuRpm = snapGentle.GpuFanRpm;
 
+                // Compal EC 2.12 may clear transient DirectOverrideBit (0x10) after latching the direct level;
+                // INIT=0 + both level registers holding gentleLevel proves direct control is active.
                 bool overrideHeld = !snapGentle.AutoThermalControlEnabled
-                    && (gCpuF & DirectOverrideBit) != 0
-                    && (gGpuF & DirectOverrideBit) != 0
                     && gCpuL == gentleLevel
                     && gGpuL == gentleLevel;
 

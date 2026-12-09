@@ -678,17 +678,31 @@ public sealed class FanCurveFollower
             ? EvaluateCurveRpm(gpuEvalTemp, gpuPoints) < effectiveMinGpuRpm
             : (!gpuSharedHeatsinkHot || cpuRawCurveZero);
 
+        bool acousticWokeCpu = false;
+        bool acousticWokeGpu = false;
         if (profile.AcousticFanBalancing)
         {
-            (rawCpuRpm, rawGpuRpm) = ApplyAcousticFanBalancing(
-                rawCpuRpm,
-                rawGpuRpm,
+            double preBalanceCpuRpm = !cpuRawCurveZero && rawCpuRpm > 0.0
+                ? Math.Max(rawCpuRpm, effectiveMinCpuRpm)
+                : rawCpuRpm;
+            double preBalanceGpuRpm = !gpuRawCurveZero && rawGpuRpm > 0.0
+                ? Math.Max(rawGpuRpm, effectiveMinGpuRpm)
+                : rawGpuRpm;
+
+            var (balancedCpuRpm, balancedGpuRpm) = ApplyAcousticFanBalancing(
+                preBalanceCpuRpm,
+                preBalanceGpuRpm,
                 cpuTemp,
                 gpuTemp,
                 effectiveMinCpuRpm,
                 maxCpuRpm,
                 effectiveMinGpuRpm,
                 maxGpuRpm);
+
+            acousticWokeCpu = preBalanceCpuRpm < effectiveMinCpuRpm && balancedCpuRpm >= effectiveMinCpuRpm;
+            acousticWokeGpu = preBalanceGpuRpm < effectiveMinGpuRpm && balancedGpuRpm >= effectiveMinGpuRpm;
+            rawCpuRpm = balancedCpuRpm;
+            rawGpuRpm = balancedGpuRpm;
             if (rawCpuRpm >= effectiveMinCpuRpm)
                 cpuRawCurveZero = false;
             if (rawGpuRpm >= effectiveMinGpuRpm)
@@ -720,6 +734,7 @@ public sealed class FanCurveFollower
             out double ffCpu,
             out double trimCpu,
             out bool cpuAuto,
+            forceImmediateAutoExit: acousticWokeCpu,
             spikeFilteredTemp: cpuEvalTemp,
             idleStopHysteresisCelsius: idleStopHystC);
 
@@ -748,7 +763,7 @@ public sealed class FanCurveFollower
             out double ffGpu,
             out double trimGpu,
             out bool gpuAuto,
-            forceImmediateAutoExit: gpuSharedHeatsinkHot && rawGpuRpm > 0.0,
+            forceImmediateAutoExit: (gpuSharedHeatsinkHot && rawGpuRpm > 0.0) || acousticWokeGpu,
             spikeFilteredTemp: gpuEvalTemp,
             idleStopHysteresisCelsius: idleStopHystC);
 
@@ -1706,7 +1721,7 @@ public sealed class FanCurveFollower
     {
         const double CrossCoolRatio = 0.78;
         const double MinImbalanceRpm = 500.0;
-        const double WakeIdleThresholdRpm = 3200.0;
+        const double WakeIdleThresholdRpm = 2600.0;
         const double BeatOffsetRpm = 200.0;
         const double MaxHotTrimRpm = 350.0;
         const double TrimPerBoostGain = 0.30;

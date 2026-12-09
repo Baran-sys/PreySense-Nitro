@@ -5,6 +5,9 @@ public static class CpuDriverRuntime
 {
     private static readonly object Gate = new();
     private static PawnIoCpuDriverBackend? _backend;
+    private static PreySenseDriverBackend? _directEcMmio;
+    private static bool _directEcMmioAttempted;
+    private static long _lastFailedMmioAttemptTick;
     private static CpuTelemetryReader? _telemetry;
     private static CpuPowerLimitController? _powerLimits;
     private static readonly Lazy<HybridCpuTemperatureProvider> _temperatureProvider = new(() => new HybridCpuTemperatureProvider(), true);
@@ -18,6 +21,19 @@ public static class CpuDriverRuntime
     public static CpuPowerLimitController? PowerLimits { get { Initialize(); return _powerLimits; } }
     public static PawnIoCpuDriverBackend? Backend { get { Initialize(); return _backend; } }
     public static HybridCpuTemperatureProvider TemperatureProvider => _temperatureProvider.Value;
+    public static string DirectEcMmioStatus { get; private set; } = "Direct-EC MMIO driver not requested.";
+
+    /// <summary>
+    /// On-demand physical MMIO backend used exclusively for Compal Direct-EC (0 RPM / N-step PWM) on verified models.
+    /// Never loaded unless Direct-EC is actually requested, keeping normal operation 100% PawnIO-only.
+    /// </summary>
+    public static IPhysicalMemoryByteAccess? DirectEcMmioBackend { get { InitializeDirectEcMmio(); return _directEcMmio; } }
+
+    /// <summary>Returns the Direct-EC MMIO backend only if it was already initialized (never triggers a driver load).</summary>
+    public static IPhysicalMemoryByteAccess? DirectEcMmioBackendIfInitialized
+    {
+        get { lock (Gate) return _directEcMmio; }
+    }
 
     public static bool IsPawnIoAvailable => PawnIoModule.IsLibraryAvailable;
 
@@ -72,6 +88,36 @@ public static class CpuDriverRuntime
         }
     }
 
+    private static void InitializeDirectEcMmio()
+    {
+        lock (Gate)
+        {
+            if (_disposed || _directEcMmio != null) return;
+            if (_directEcMmioAttempted && Environment.TickCount64 - _lastFailedMmioAttemptTick < RetryCooldownMs)
+                return;
+            _directEcMmioAttempted = true;
+            var mmio = new PreySenseDriverBackend();
+            try
+            {
+                if (!mmio.Initialize(out var error, attemptStartService: true))
+                {
+                    DirectEcMmioStatus = error ?? "Direct-EC MMIO driver failed to initialize.";
+                    mmio.Dispose();
+                    _lastFailedMmioAttemptTick = Environment.TickCount64;
+                    return;
+                }
+                _directEcMmio = mmio;
+                DirectEcMmioStatus = "Direct-EC MMIO driver ready.";
+            }
+            catch (Exception ex)
+            {
+                mmio.Dispose();
+                _lastFailedMmioAttemptTick = Environment.TickCount64;
+                DirectEcMmioStatus = $"Direct-EC MMIO driver failed: {ex.Message}";
+            }
+        }
+    }
+
     public static void Dispose()
     {
         lock (Gate)
@@ -81,10 +127,13 @@ public static class CpuDriverRuntime
                 _temperatureProvider.Value.Dispose();
             _telemetry?.Dispose();
             _backend?.Dispose();
+            _directEcMmio?.Dispose();
             _telemetry = null;
             _powerLimits = null;
             _backend = null;
+            _directEcMmio = null;
             _attempted = true;
+            _directEcMmioAttempted = true;
             Status = "CPU driver is closed.";
         }
     }

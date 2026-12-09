@@ -12,15 +12,16 @@ namespace PreySense.Frontend.Services
     {
         public static string CurrentVersion => typeof(UpdateCheckService).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
         public static string DisplayVersion => "v" + CurrentVersion;
-        private const string LatestReleaseApi = "https://api.github.com/repos/Baran-sys/PreySense/releases/latest";
-        private const string ReleasesUrl = "https://github.com/Baran-sys/PreySense/releases";
+        private const string LatestReleaseApi = "https://api.github.com/repos/Baran-sys/PreySense-Nitro/releases/latest";
+        private const string ReleasesUrl = "https://github.com/Baran-sys/PreySense-Nitro/releases";
 
         private static readonly HttpClient SharedHttpClient = CreateHttpClient();
 
         private static HttpClient CreateHttpClient()
         {
-            var client = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
+            var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
             client.DefaultRequestHeaders.UserAgent.ParseAdd("PreySense");
+            client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
             return client;
         }
 
@@ -82,12 +83,12 @@ namespace PreySense.Frontend.Services
                 if (!openDownload)
                     return;
 
-                Process.Start(new ProcessStartInfo { FileName = releaseUrl, UseShellExecute = true });
+                using var _ = Process.Start(new ProcessStartInfo { FileName = releaseUrl, UseShellExecute = true });
             }
             catch (Exception ex)
             {
-                string msg = (ex is HttpRequestException || ex is System.Net.Sockets.SocketException)
-                    ? $"Update check skipped (network unreachable: {ex.Message})"
+                string msg = (ex is HttpRequestException || ex is System.Net.Sockets.SocketException || ex is OperationCanceledException)
+                    ? $"Update check skipped (network unreachable or timed out: {ex.Message})"
                     : $"Update check failed: {ex.Message}";
                 AppLogger.Log(msg);
 

@@ -63,6 +63,7 @@ public partial class MainViewModel
         BatteryStateText = battery.StateText;
         BatteryStatusSummaryText = battery.SummaryText;
         BatteryPowerState = battery.State;
+        RetryGpuDiscoveryFromTelemetry(snapshot);
     }
 
     internal static (string PowerText, string StateText, string SummaryText, BatteryPowerState State) FormatBatteryTelemetry(BatteryPowerReading? reading)

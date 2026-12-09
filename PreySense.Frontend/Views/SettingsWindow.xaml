@@ -28,7 +28,7 @@
             <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Margin="{StaticResource WindowContentMargin}">
 
-                    <!-- Section: General Policies -->
+                    <!-- Section: General & Hardware -->
                     <Border Style="{StaticResource OriginalSectionPanelStyle}" CornerRadius="4" Margin="{StaticResource StandardSectionMargin}">
                         <StackPanel>
                             <!-- Run on Startup Toggle -->
@@ -37,11 +37,6 @@
                                                       IsEnabled="{Binding CanChangeRunOnStartup}"
                                                       IsChecked="{Binding IsRunOnStartupEnabled, Mode=TwoWay}" 
                                                       Command="{Binding ToggleRunOnStartupCommand}"/>
-
-                            <!-- Disable Tray Icon Toggle -->
-                            <controls:SettingSwitchRow Title="Disable Tray Icon"
-                                                      ToolTip="Hide the PreySense icon from the Windows notification area."
-                                                      IsChecked="{Binding IsTrayIconDisabled, Mode=TwoWay}"/>
 
                             <controls:SettingDropdownRow x:Name="LanguageSelector"
                                                          Title="Language"
@@ -72,24 +67,6 @@
                                                        ActionText="Open"
                                                        ToolTip="Configure mode-based lighting colors for keyboard and connected devices."
                                                        Click="BtnOpenLightingModeSettings_Click"/>
-
-                            <controls:SettingActionRow x:Name="RowHardwareDiagnostics"
-                                                       Title="Hardware Diagnostics"
-                                                       ActionText="Open"
-                                                       ToolTip="View and export a sanitized report of EC modes, MUX capabilities, CPU registers, and battery telemetry."
-                                                       Click="BtnOpenHardwareDiagnostics_Click"/>
-
-                            <controls:SettingSwitchRow Title="Fan Diagnostic Log"
-                                                      ToolTip="Record detailed fan RPM, duty cycle, and temperature samples to fanlog.csv for troubleshooting."
-                                                      IsChecked="{Binding IsFanDiagnosticsLogEnabled, Mode=TwoWay}"/>
-
-                            <controls:SettingSwitchRow Title="Acer Services"
-                                                      ToolTip="Enable or stop/disable background Acer OEM services to save memory and avoid EC conflicts."
-                                                      IsChecked="{Binding IsAcerServicesEnabled, Mode=OneWay}"
-                                                      Command="{Binding ToggleAcerServicesDebloaterCommand}"
-                                                      OnText="Enabled"
-                                                      OffText="Disabled"
-                                                      SwitchWidth="120"/>
 
                             <controls:SettingSwitchRow Title="Battery Limit"
                                                       ToolTip="Cap battery charging at 80% to extend long-term battery lifespan."
@@ -138,8 +115,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Separator Margin="0,4,0,12"/>
-
+                    <!-- Section: Power Profiles -->
                     <Border Style="{StaticResource OriginalSectionPanelStyle}" CornerRadius="4" Margin="{StaticResource StandardSectionMargin}">
                         <StackPanel>
                             <Grid Style="{StaticResource OriginalSectionTitlePanelStyle}">
@@ -163,66 +139,83 @@
                         </StackPanel>
                     </Border>
 
-                    <Separator Margin="0,4,0,12"/>
-
+                    <!-- Section: About & Updates (Compact) -->
                     <Border Style="{StaticResource OriginalSectionPanelStyle}" CornerRadius="4" Margin="{StaticResource StandardSectionMargin}">
-                        <StackPanel>
-                            <Grid Style="{StaticResource OriginalSectionTitlePanelStyle}">
-                                <TextBlock Text="Configuration Backup" Style="{StaticResource OriginalSectionTitleStyle}"/>
-                            </Grid>
-                            <Grid Margin="12,8,12,12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="8"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <Button Grid.Column="0" Content="Import Settings"
-                                        ToolTip="Load saved power, fan curve, and tuning profiles from a JSON backup file."
-                                        Command="{Binding ImportSettingsCommand}"
-                                        Style="{StaticResource WindowFooterButtonStyle}"
-                                        Height="32"/>
-                                <Button Grid.Column="2" Content="Export Settings"
-                                        ToolTip="Save your current configuration, fan curves, and tuning profiles to a JSON file."
-                                        Command="{Binding ExportSettingsCommand}"
-                                        Style="{StaticResource WindowFooterButtonStyle}"
-                                        Height="32"/>
-                            </Grid>
-                        </StackPanel>
+                        <Grid Margin="12,10,12,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="PreySense" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <Border Background="{DynamicResource AccentBrush}" CornerRadius="3" Margin="8,0,0,0" Padding="5,1,5,1" VerticalAlignment="Center">
+                                    <TextBlock Text="{x:Static services:UpdateCheckService.DisplayVersion}" FontSize="11" FontWeight="Bold" Foreground="White"/>
+                                </Border>
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="Check for Updates"
+                                    ToolTip="Check GitHub releases for a newer version of PreySense."
+                                    Command="{Binding CheckForUpdatesCommand}"
+                                    Style="{StaticResource WindowFooterButtonStyle}"
+                                    Height="26" Padding="12,0"/>
+                        </Grid>
                     </Border>
 
-                    <Separator Margin="0,4,0,12"/>
-
-                    <!-- Section: About & System Information -->
+                    <!-- Section: Advanced & Diagnostics (Collapsed by default at the bottom) -->
                     <Border Style="{StaticResource OriginalSectionPanelStyle}" CornerRadius="4" Margin="{StaticResource StandardSectionMargin}">
-                        <StackPanel Margin="12,10,12,12">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="PreySense" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                    <Border Background="{DynamicResource AccentBrush}" CornerRadius="3" Margin="8,0,0,0" Padding="5,1,5,1" VerticalAlignment="Center">
-                                        <TextBlock Text="{x:Static services:UpdateCheckService.DisplayVersion}" FontSize="11" FontWeight="Bold" Foreground="White"/>
-                                    </Border>
-                                </StackPanel>
-                                <Button Grid.Column="1" Content="Check for Updates"
-                                        ToolTip="Check GitHub releases for a newer version of PreySense."
-                                        Command="{Binding CheckForUpdatesCommand}"
-                                        Style="{StaticResource WindowFooterButtonStyle}"
-                                        Height="26" Padding="12,0"/>
-                            </Grid>
-                            <TextBlock Text="PreySense — Advanced Acer Predator &amp; Nitro Control Suite for modern Intel Core and AMD Ryzen architectures."
-                                       TextWrapping="Wrap" Margin="0,6,0,8" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            <Grid Margin="0,2,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="PreySense Credits: Acer Community, WMI reverse-engineering contributors" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
-                                <TextBlock Grid.Column="1" Text="PreySense .NET 10 • x64" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
-                            </Grid>
-                        </StackPanel>
+                        <Expander x:Name="AdvancedDiagnosticsExpander"
+                                  IsExpanded="False"
+                                  Foreground="{DynamicResource TextSecondaryBrush}"
+                                  Background="Transparent"
+                                  BorderThickness="0"
+                                  Padding="0">
+                            <Expander.Header>
+                                <TextBlock Text="Advanced &amp; Diagnostics"
+                                           FontWeight="SemiBold"
+                                           FontSize="{DynamicResource FontSizeBody}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            </Expander.Header>
+                            <StackPanel Margin="0,6,0,0">
+                                <controls:SettingActionRow x:Name="RowHardwareDiagnostics"
+                                                           Title="Hardware Diagnostics"
+                                                           ActionText="Open"
+                                                           ToolTip="View and export a sanitized report of EC modes, MUX capabilities, CPU registers, and battery telemetry."
+                                                           Click="BtnOpenHardwareDiagnostics_Click"/>
+
+                                <controls:SettingSwitchRow Title="Fan Diagnostic Log"
+                                                          ToolTip="Record detailed fan RPM, duty cycle, and temperature samples to fanlog.csv for troubleshooting."
+                                                          IsChecked="{Binding IsFanDiagnosticsLogEnabled, Mode=TwoWay}"/>
+
+                                <controls:SettingSwitchRow Title="Acer Services"
+                                                          ToolTip="Enable or stop/disable background Acer OEM services to save memory and avoid EC conflicts."
+                                                          IsChecked="{Binding IsAcerServicesEnabled, Mode=OneWay}"
+                                                          Command="{Binding ToggleAcerServicesDebloaterCommand}"
+                                                          OnText="Enabled"
+                                                          OffText="Disabled"
+                                                          SwitchWidth="120"/>
+
+                                <controls:SettingSwitchRow Title="Disable Tray Icon"
+                                                          ToolTip="Hide the PreySense icon from the Windows notification area."
+                                                          IsChecked="{Binding IsTrayIconDisabled, Mode=TwoWay}"/>
+
+                                <Grid Margin="4,8,4,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" Content="Import Settings"
+                                            ToolTip="Load saved power, fan curve, and tuning profiles from a JSON backup file."
+                                            Command="{Binding ImportSettingsCommand}"
+                                            Style="{StaticResource WindowFooterButtonStyle}"
+                                            Height="30"/>
+                                    <Button Grid.Column="2" Content="Export Settings"
+                                            ToolTip="Save your current configuration, fan curves, and tuning profiles to a JSON file."
+                                            Command="{Binding ExportSettingsCommand}"
+                                            Style="{StaticResource WindowFooterButtonStyle}"
+                                            Height="30"/>
+                                </Grid>
+                            </StackPanel>
+                        </Expander>
                     </Border>
                     
                 </StackPanel>

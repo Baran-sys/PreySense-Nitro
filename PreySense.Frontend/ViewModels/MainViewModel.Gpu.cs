@@ -18,6 +18,8 @@ namespace PreySense.Frontend.ViewModels
         private int _gpuProcessRefreshInProgress;
         private int _gpuSwitchInProgress;
         private int _gpuDisplayRevision;
+        private DdsStatus? _lastDdsStatus;
+        private long _nextPassiveGpuDiscoveryTick;
 
         // GPU Power Target & Driver Hardware Controls
         [ObservableProperty] private int _gpuPowerTargetWatts = 130;
@@ -170,7 +172,10 @@ namespace PreySense.Frontend.ViewModels
         /// of view, so the command result alone is not reliable enough to drive
         /// the selected tile.
         /// </summary>
-        private async Task RefreshGpuDeviceModeStateAsync(int attempts = 1, bool duringSwitch = false, bool? expectedDisabled = null)
+        private Task RefreshGpuDeviceModeStateAsync(int attempts = 1, bool duringSwitch = false, bool? expectedDisabled = null) =>
+            RefreshGpuDeviceModeStateCoreAsync(attempts, duringSwitch, expectedDisabled, passive: false);
+
+        private async Task RefreshGpuDeviceModeStateCoreAsync(int attempts, bool duringSwitch, bool? expectedDisabled, bool passive)
         {
             using var readLease = duringSwitch ? null : HardwareOperationGate.TryEnterTelemetry();
             if (!duringSwitch && readLease == null) return;
@@ -187,7 +192,7 @@ namespace PreySense.Frontend.ViewModels
                     try { biosDiscrete = _hw.IsBiosDiscreteGpuActive; } catch { }
                     try { nvidiaDisabled = _hw.IsDiscreteGpuDisabled; } catch { }
                     DdsStatus? dds = null;
-                    if (nvidiaDisabled != true && !biosDiscrete)
+                    if (nvidiaDisabled != true && !biosDiscrete && (!passive || _hw.IsNvidiaGpuAwake()))
                         try { dds = _hw.GetDdsStatus(); } catch { }
                     return (biosDiscrete, nvidiaDisabled, dds);
                 });
@@ -237,8 +242,35 @@ namespace PreySense.Frontend.ViewModels
             OnPropertyChanged(nameof(IsGpuIgpuOnlyActive));
         }
 
+        private static bool IsDdsUnsupported(DdsStatus? status) =>
+            status is { IsSupported: false };
+
+        internal void RetryGpuDiscoveryIfUnknown()
+        {
+            if (_disposed || ActiveGpuMuxMode >= 0 ||
+                IsBiosDiscreteGpuActive || IsGpuIgpuOnlyActive ||
+                IsDdsUnsupported(_lastDdsStatus) ||
+                System.Threading.Volatile.Read(ref _gpuSwitchInProgress) != 0)
+                return;
+
+            long now = Environment.TickCount64;
+            if (now < _nextPassiveGpuDiscoveryTick) return;
+            _nextPassiveGpuDiscoveryTick = now + 10_000;
+            _ = RefreshGpuDeviceModeStateCoreAsync(attempts: 1, duringSwitch: false, expectedDisabled: null, passive: true);
+        }
+
+        // The visible dashboard already receives GPU telemetry. Retry only when that
+        // snapshot suggests the dGPU is active, and still require a fresh passive power check before DDS.
+        internal void RetryGpuDiscoveryFromTelemetry(PreySense.Core.Services.TelemetrySnapshot snapshot)
+        {
+            if (snapshot.IsValid && (snapshot.GpuTemp is > 0 || snapshot.GpuPowerWatts is > 0.5f))
+                RetryGpuDiscoveryIfUnknown();
+        }
+
         private void ApplyDdsStatus(DdsStatus? status)
         {
+            if (status is not null)
+                _lastDdsStatus = status;
             if (!IsBiosDiscreteGpuActive && !IsGpuIgpuOnlyActive && status is { IsSupported: true, KmdResponse: 0 })
             {
                 if (status.IsAutomatic) ActiveGpuMuxMode = 1;

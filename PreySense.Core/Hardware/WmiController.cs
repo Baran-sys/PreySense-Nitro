@@ -1091,13 +1091,13 @@ namespace PreySense.Helpers
                 ?? (CpuVendorHelper.IsAmd ? ThermalLimits.AmdCpuDefault : ThermalLimits.IntelCpuDefault);
             int gpuLim = PreySense.Gpu.NvmlHelper.GetCachedGpuSlowdownTemp(allowLiveQuery: false) ?? ThermalLimits.GpuDefault;
 
-            var mmioBackend = CpuDriverRuntime.Backend is { IsInitialized: true } initializedBackend
-                ? initializedBackend
-                : null;
             bool probeExtended = CompalDirectEcFanController.FindCandidateProfile(
                 AcerModel.ProductName,
                 AcerModel.BaseBoardProduct,
                 AcerModel.EcVersion) is not null;
+            var mmioBackend = probeExtended
+                ? CpuDriverRuntime.DirectEcMmioBackend
+                : CpuDriverRuntime.DirectEcMmioBackendIfInitialized;
             var compalMmio = CompalEcMmioReader.CollectProbe(mmioBackend, probeExtendedRegion: probeExtended);
 
             return new PreySense.Core.Diagnostics.EcProbeData(
